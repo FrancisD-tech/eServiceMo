@@ -1,0 +1,39 @@
+import { Suspense } from "react";
+import { ServicesManager } from "@/components/business/services-manager";
+import { BUSINESS_NAV } from "@/lib/nav";
+import { CustomerShell } from "@/components/customer/customer-shell";
+import { loadBusinessHome } from "@/lib/business/home";
+import { requireOwner } from "@/lib/business/session";
+
+export const metadata = { title: "Services | eServiceMo" };
+
+async function Services() {
+  const user = await requireOwner();
+  const data = await loadBusinessHome(user.establishmentId);
+  return (
+    <CustomerShell
+      name={user.fullName}
+      email={user.email}
+      barangay={data?.establishment.barangay ?? null}
+      navItems={[...BUSINESS_NAV]}
+      profileHref="/dashboard#details"
+      profileLabel="Business details"
+    >
+      {data ? (
+        <ServicesManager services={data.services} />
+      ) : (
+        <p role="alert" className="font-medium text-[var(--danger)]">
+          Your services could not be loaded. Refresh to try again.
+        </p>
+      )}
+    </CustomerShell>
+  );
+}
+
+export default function ServicesPage() {
+  return (
+    <Suspense fallback={<p className="p-6">Loading...</p>}>
+      <Services />
+    </Suspense>
+  );
+}

@@ -1,0 +1,95 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { Card, Facts, NextStep, PaymentList, PolicyFacts, QuoteDetails, RequestDetails, StatusBadge, SurveyDetails, Timeline } from "@/components/bookings/booking-parts";
+import { CustomerBookingActions } from "@/components/customer/booking-customer-actions";
+import { CustomerShell } from "@/components/customer/customer-shell";
+import { loadBooking } from "@/lib/bookings/data";
+import { formatRef, manilaToday } from "@/lib/bookings/status";
+import { requireCustomer } from "@/lib/customer/session";
+import { formatBarangayLabel } from "@/lib/locations";
+
+export const metadata = { title: "Booking | eServiceMo" };
+
+async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
+  const user = await requireCustomer();
+  const { id } = await params;
+  const b = await loadBooking(id, { customerId: user.id });
+  if (!b) notFound();
+  const lastRejected = [...b.payments].reverse().find((p) => p.status === "rejected") ?? null;
+
+  return (
+    <CustomerShell name={user.fullName} email={user.email} barangay={null}>
+      <Link href="/bookings" className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[var(--teal)]">
+        All bookings
+      </Link>
+      <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm">{formatRef(b.refNo)}</p>
+          <h1 className="text-3xl font-bold tracking-tight [overflow-wrap:anywhere]">{b.serviceName}</h1>
+          <p className="[overflow-wrap:anywhere]">{b.business?.name ?? b.otherParty}</p>
+        </div>
+        <StatusBadge status={b.status} side="customer" />
+      </div>
+      <NextStep status={b.status} side="customer" />
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+        <div className="space-y-6">
+          <CustomerBookingActions
+            bookingId={b.id}
+            status={b.status}
+            quoteTotal={b.quoteTotal}
+            downPaymentAmount={b.downPaymentAmount}
+            quoteExpired={!!b.quoteValidUntil && b.quoteValidUntil < manilaToday()}
+            paymentInstructions={b.policies.paymentInstructions}
+            lastRejectedNote={b.status === "awaiting_down_payment" ? (lastRejected?.reviewNotes ?? null) : null}
+          />
+          {b.declineReason ? <Card title="Reason from the business">{b.declineReason}</Card> : null}
+          <QuoteDetails b={b} />
+          <SurveyDetails b={b} />
+          <RequestDetails b={b} tradeSlug={b.business?.tradeSlug ?? null} />
+          <PaymentList payments={b.payments} />
+        </div>
+        <div className="space-y-6">
+          {b.business ? (
+            <Card title="Business">
+              <Facts
+                rows={[
+                  [
+                    "Name",
+                    <Link key="n" href={`/businesses/${b.business.id}`} className="font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[var(--teal)]">
+                      {b.business.name}
+                    </Link>,
+                  ],
+                  ...(b.business.phone
+                    ? ([
+                        [
+                          "Phone",
+                          <a key="p" href={`tel:${b.business.phone}`} className="font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[var(--teal)]">
+                            {b.business.phone}
+                          </a>,
+                        ],
+                      ] as [string, React.ReactNode][])
+                    : []),
+                  ...(b.business.barangay ? ([["Address", [b.business.address, formatBarangayLabel(b.business.barangay)].filter(Boolean).join(", ")]] as [string, string][]) : []),
+                ]}
+              />
+            </Card>
+          ) : null}
+          <Card title="Policies">
+            <PolicyFacts policies={b.policies} />
+          </Card>
+          <Timeline events={b.events} />
+        </div>
+      </div>
+    </CustomerShell>
+  );
+}
+
+export default function Page(props: { params: Promise<{ id: string }> }) {
+  return (
+    <Suspense fallback={<p className="p-6">Loading...</p>}>
+      <BookingPage params={props.params} />
+    </Suspense>
+  );
+}
