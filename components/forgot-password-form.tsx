@@ -63,6 +63,7 @@ export function ForgotPasswordForm() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+  const [changed, setChanged] = useState(false);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -103,8 +104,8 @@ export function ForgotPasswordForm() {
     try {
       const { status, json } = await postJson("/api/auth/password/reset", { email, code, password });
       if (status === 200 && json?.ok) {
-        router.push(json.user?.registrationCompleted === false ? "/register" : "/dashboard");
-        router.refresh();
+        // the server signed them out, so they log in with the new password
+        setChanged(true);
         return;
       }
       if (json?.error?.fields) setErrors(json.error.fields);
@@ -126,10 +127,37 @@ export function ForgotPasswordForm() {
   }
 
   const alert = formError ? (
+    
     <p role="alert" className="font-medium text-[var(--danger)]">
       {formError}
     </p>
   ) : null;
+
+    // password changed: show the message for a bit, then go to login
+  useEffect(() => {
+    if (!changed) return;
+    const t = setTimeout(() => router.replace("/login?reset=1"), 3000);
+    return () => clearTimeout(t);
+  }, [changed, router]);
+
+  if (changed) {
+    return (
+      <div role="status" className="mt-6 rounded-lg border border-[var(--teal)] bg-white p-5">
+        <div className="flex items-start gap-3">
+          <svg aria-hidden="true" viewBox="0 0 20 20" className="mt-0.5 h-6 w-6 shrink-0 text-[var(--teal)]" fill="none" stroke="currentColor" strokeWidth="2.2">
+            <path d="M4 10.5l4 4 8-9" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <div>
+            <p className="text-lg font-semibold">Password changed successfully! Please log in to your account.</p>
+            <p className="mt-1 text-sm">Taking you to the login page...</p>
+          </div>
+        </div>
+        <button type="button" onClick={() => router.replace("/login?reset=1")} className={`${buttonClass} mt-4 sm:w-auto`}>
+          Log in now
+        </button>
+      </div>
+    );
+  }
 
   if (step === "email") {
     return (
@@ -227,7 +255,7 @@ export function ForgotPasswordForm() {
           </button>
         </div>
         <p id="password-hint" className="mt-1 text-sm">
-          At least 8 characters.
+            At least 8 characters, with a letter and a number.
         </p>
         <FieldError id="password-error" text={errors.password} />
       </div>

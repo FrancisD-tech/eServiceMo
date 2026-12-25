@@ -1,5 +1,6 @@
 import type { FieldErrors, Validated } from "@/lib/auth/validation";
 import { resolveBarangay } from "@/lib/locations";
+import { isPricing, type Pricing } from "@/lib/business/format";
 
 function rec(body: unknown): Record<string, unknown> {
   return body !== null && typeof body === "object" ? (body as Record<string, unknown>) : {};
@@ -45,12 +46,21 @@ export function validateBusinessDetails(body: unknown): Validated<BusinessDetail
 export type ServiceInput = {
   name: string;
   description: string | null;
+  category: string | null;
+  pricing: Pricing;
   priceFrom: number;
+  durationMinMinutes: number | null;
   durationMinutes: number;
   needsSiteVisit: boolean;
 };
 
-// Durations are entered in hours (0.5 steps), stored in minutes.
+function hoursToMinutes(raw: unknown): { empty: boolean; minutes: number } {
+  const text = String(raw ?? "").trim();
+  const hours = Number(text);
+  return { empty: text === "", minutes: Number.isFinite(hours) ? Math.round(hours * 60) : NaN };
+}
+
+
 export function validateService(body: unknown): Validated<ServiceInput> {
   const b = rec(body);
   const errors: FieldErrors = {};
@@ -62,17 +72,30 @@ export function validateService(body: unknown): Validated<ServiceInput> {
   const description = str(b.description).trim();
   if (description.length > 300) errors.description = "Keep the description to 300 characters or fewer.";
 
+  const category = clean(str(b.category));
+  if (category && (category.length < 2 || category.length > 40)) errors.category = "Use 2 to 40 characters for the category.";
+
+  const pricing = isPricing(b.pricing) ? b.pricing : "starts_at";
+
   const priceText = String(b.priceFrom ?? "").replace(/[,₱\s]/g, "");
   const priceFrom = Number(priceText);
-  if (priceText === "" || !Number.isFinite(priceFrom)) errors.priceFrom = "Enter the starting price in pesos.";
+  if (priceText === "" || !Number.isFinite(priceFrom)) errors.priceFrom = "Enter the price in pesos.";
   else if (priceFrom < 0 || priceFrom > 1_000_000) errors.priceFrom = "Enter a price from ₱0 to ₱1,000,000.";
 
-  const hours = Number(String(b.durationHours ?? "").trim());
-  const durationMinutes = Math.round(hours * 60);
-  if (!Number.isFinite(hours) || String(b.durationHours ?? "").trim() === "") {
-    errors.durationHours = "Enter how many hours the job usually takes.";
-  } else if (durationMinutes < 15 || durationMinutes > 10080) {
-    errors.durationHours = "Enter between 0.25 and 168 hours.";
+  const longest = hoursToMinutes(b.durationHours);
+  if (longest.empty || !Number.isFinite(longest.minutes)) errors.durationHours = "Enter how many hours it takes at most.";
+  else if (longest.minutes < 15 || longest.minutes > 10080) errors.durationHours = "Enter between 0.25 and 168 hours.";
+
+  const shortest = hoursToMinutes(b.minHours);
+  let durationMinMinutes: number | null = null;
+  if (!shortest.empty) {
+    if (!Number.isFinite(shortest.minutes) || shortest.minutes < 15 || shortest.minutes > 10080) {
+      errors.minHours = "Enter between 0.25 and 168 hours, or leave it blank.";
+    } else if (!errors.durationHours && shortest.minutes > longest.minutes) {
+      errors.minHours = "The shortest time can't be more than the longest.";
+    } else {
+      durationMinMinutes = shortest.minutes;
+    }
   }
 
   if (Object.keys(errors).length > 0) return { ok: false, errors };
@@ -81,8 +104,11 @@ export function validateService(body: unknown): Validated<ServiceInput> {
     value: {
       name,
       description: description || null,
+      category: category || null,
+      pricing,
       priceFrom: Math.round(priceFrom * 100) / 100,
-      durationMinutes,
+      durationMinMinutes,
+      durationMinutes: longest.minutes,
       needsSiteVisit: b.needsSiteVisit === true,
     },
   };

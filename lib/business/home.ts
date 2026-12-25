@@ -1,8 +1,10 @@
 import { createClient } from "@/lib/supabase/server";
 import type { Service } from "@/lib/business/format";
+import { SERVICE_COLUMNS, toService, type ServiceRow } from "@/lib/business/service-row";
 
 export type { Service };
 
+// Everything the business owner pages show, read with the owner's session.
 
 export type PermitStatus = "none" | "pending" | "approved" | "rejected";
 
@@ -12,6 +14,7 @@ export type BusinessHomeData = {
     name: string;
     status: "pending" | "approved" | "rejected";
     tradeName: string | null;
+    tradeSlug: string | null;
     barangay: string | null;
     address: string | null;
     phone: string | null;
@@ -22,14 +25,14 @@ export type BusinessHomeData = {
   services: Service[];
 };
 
-type TradeEmbed = { name: string } | { name: string }[] | null;
+type TradeEmbed = { name: string; slug: string } | { name: string; slug: string }[] | null;
 
 export async function loadBusinessHome(establishmentId: string): Promise<BusinessHomeData | null> {
   const supabase = await createClient();
   const [estRes, permitRes, servicesRes] = await Promise.all([
     supabase
       .from("establishments")
-      .select("id, name, status, barangay, address, phone, permit_number, description, trade:service_trades(name)")
+      .select("id, name, status, barangay, address, phone, permit_number, description, trade:service_trades(name, slug)")
       .eq("id", establishmentId)
       .maybeSingle(),
     supabase
@@ -41,7 +44,7 @@ export async function loadBusinessHome(establishmentId: string): Promise<Busines
       .maybeSingle(),
     supabase
       .from("services")
-      .select("id, name, description, price_from, duration_minutes, needs_site_visit, is_active")
+      .select(SERVICE_COLUMNS)
       .eq("establishment_id", establishmentId)
       .order("created_at"),
   ]);
@@ -55,12 +58,14 @@ export async function loadBusinessHome(establishmentId: string): Promise<Busines
 
   const e = estRes.data;
   const trade = e.trade as TradeEmbed;
+  const t = Array.isArray(trade) ? (trade[0] ?? null) : trade;
   return {
     establishment: {
       id: e.id,
       name: e.name,
       status: e.status,
-      tradeName: Array.isArray(trade) ? trade[0]?.name ?? null : trade?.name ?? null,
+      tradeName: t?.name ?? null,
+      tradeSlug: t?.slug ?? null,
       barangay: e.barangay,
       address: e.address,
       phone: e.phone,
@@ -72,14 +77,19 @@ export async function loadBusinessHome(establishmentId: string): Promise<Busines
       submittedAt: permitRes.data?.created_at ?? null,
       reviewNotes: permitRes.data?.review_notes ?? null,
     },
-    services: (servicesRes.data ?? []).map((s) => ({
-      id: s.id,
-      name: s.name,
-      description: s.description,
-      priceFrom: Number(s.price_from),
-      durationMinutes: s.duration_minutes,
-      needsSiteVisit: s.needs_site_visit,
-      isActive: s.is_active,
-    })),
+    services: ((servicesRes.data ?? []) as ServiceRow[]).map(toService),
   };
+}
+
+// Just the kind of business (e.g. "beauty-wellness"), for pages that change by trade.
+export async function loadTradeSlug(establishmentId: string): Promise<string | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("establishments")
+    .select("trade:service_trades(slug)")
+    .eq("id", establishmentId)
+    .maybeSingle();
+  if (error) console.error("[business] trade:", error.message);
+  const t = data?.trade as { slug: string } | { slug: string }[] | null | undefined;
+  return (Array.isArray(t) ? t[0]?.slug : t?.slug) ?? null;
 }

@@ -1,10 +1,3 @@
-// Places a customer or business can pick in the register form.
-//
-// The barangay list is the 28 barangays of Ipil, Zamboanga Sibugay. Spellings
-// follow PhilAtlas and a DBM (2014) list for Ipil, which agree with each other;
-// Wikipedia spells three of them differently, so those are kept as aliases.
-// Confirm them against the latest PSA PSGC listing before going live.
-
 export const MUNICIPALITY = "Ipil";
 export const PROVINCE = "Zamboanga Sibugay";
 
@@ -43,9 +36,7 @@ export const BARANGAYS: readonly Barangay[] = [
 
 export type BarangaySuggestion = {
   id: string;
-  /** Shown in the list: "Brgy. Sanito, Ipil, Zamboanga Sibugay" */
   label: string;
-  /** Goes into the field: "Sanito" */
   value: string;
 };
 
@@ -53,7 +44,6 @@ export function formatBarangayLabel(name: string): string {
   return `Brgy. ${name}, ${MUNICIPALITY}, ${PROVINCE}`;
 }
 
-// Lower-case, no accents or apostrophes, punctuation turned into spaces.
 function normalize(text: string): string {
   return text
     .normalize("NFD")
@@ -67,11 +57,8 @@ function normalize(text: string): string {
 // People abbreviate "barangay" many ways: brgy, bgry, bgy, brg ...
 const NOISE = new Set(["brgy", "bgry", "bgy", "brg", "barangay", "ph", "philippines"]);
 
-// Words of the place we already know. Typing more than the word ("ipilit")
-// still counts as the word. "ip" is NOT treated as "ipil", because it could be
-// the start of the barangay "Ipil Heights".
 function isPlaceToken(token: string): boolean {
-  if (token.startsWith("ipil")) return true; // "ipil", "ipilit", ...
+  if (token.startsWith("ipil")) return true;
   return (
     (token.length >= 3 && "zamboanga".startsWith(token)) ||
     (token.length >= 3 && "sibugay".startsWith(token)) ||
@@ -118,8 +105,6 @@ export function searchBarangays(query: string, limit = 6): BarangaySuggestion[] 
   }));
 }
 
-// Turns what the person typed into the official barangay name, or null.
-// Accepts the name, an alias, or the full label ("Brgy. Sanito, Ipil, Zamboanga Sibugay").
 export function resolveBarangay(input: string): string | null {
   const all = tokens(input);
   if (all.length === 0) return null;
@@ -130,4 +115,21 @@ export function resolveBarangay(input: string): string | null {
     if (hit) return hit.name;
   }
   return null;
+}
+
+
+export function isIpil(town: string | null | undefined): boolean {
+  return normalize(town ?? "") === "ipil";
+}
+
+export function formatAddress(a: {
+  addressLine?: string | null;
+  barangay?: string | null;
+  municipality?: string | null;
+  province?: string | null;
+}): string {
+  const town = a.municipality || (a.barangay && resolveBarangay(a.barangay) ? MUNICIPALITY : null);
+  const province = a.province || (isIpil(town) ? PROVINCE : null);
+  const brgy = a.barangay ? (/^(brgy|barangay)\b/i.test(a.barangay.trim()) ? a.barangay : `Brgy. ${a.barangay}`) : null;
+  return [a.addressLine, brgy, town, province].filter(Boolean).join(", ");
 }

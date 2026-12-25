@@ -1,22 +1,26 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { BrandShell, focusRing } from "@/components/brand-shell";
+import { BrandShell, headerLinkClass } from "@/components/brand-shell";
 import { RegisterForm } from "@/components/register-form";
-import { getCurrentUser } from "@/lib/auth/service";
+import { emailForTicket, getCurrentUser } from "@/lib/auth/service";
+import { SIGNUP_TICKET_COOKIE } from "@/lib/auth/signup-codes";
 
 export const metadata = { title: "Create account | eServiceMo" };
-
 // Reads the login cookie, so it sits inside <Suspense> (needed when
 // cacheComponents is on).
 //  - already registered: go to the dashboard
-//  - email confirmed earlier but details not saved: continue where they left off
+//  - email confirmed in the last hour (signup_ticket cookie): continue at step 2
 async function RegisterContent() {
-    await connection();
+  // Wait for the real request before reading the session (the auth library
+  // reads the clock, which Next does not allow while prerendering).
+  await connection();
   const user = await getCurrentUser();
   if (user?.registrationCompleted) redirect("/dashboard");
-  return <RegisterForm initialVerifiedEmail={user?.email ?? null} />;
+  const confirmed = await emailForTicket((await cookies()).get(SIGNUP_TICKET_COOKIE)?.value);
+  return <RegisterForm initialVerifiedEmail={confirmed} />;
 }
 
 export default function RegisterPage() {
@@ -25,7 +29,7 @@ export default function RegisterPage() {
       nav={
         <Link
           href="/login"
-          className={`rounded-md px-3 py-2 text-sm font-medium underline-offset-4 hover:underline ${focusRing}`}
+          className={headerLinkClass}
         >
           Log in
         </Link>

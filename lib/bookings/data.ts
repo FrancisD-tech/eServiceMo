@@ -1,7 +1,9 @@
 import { createClient } from "@/lib/supabase/server";
 import type { Service } from "@/lib/business/format";
+import { SERVICE_COLUMNS, toService, type ServiceRow } from "@/lib/business/service-row";
 import { POLICY_COLUMNS, policiesFromRow, type Policies } from "@/lib/bookings/policies";
 import { isBookingStatus, type BookingStatus } from "@/lib/bookings/status";
+import { isPhoneStatus, type PhoneStatus } from "@/lib/phone";
 
 // Server-only loaders for the booking pages. They read with the signed-in
 // person's session, so the database rules decide what each person sees.
@@ -22,6 +24,7 @@ export type BusinessPublic = {
   phone: string | null;
   tradeSlug: string | null;
   tradeName: string | null;
+  pin: { lat: number; lng: number } | null;
   policies: Policies;
   services: Service[];
 };
@@ -33,30 +36,10 @@ type EstRow = {
   barangay: string | null;
   address: string | null;
   phone: string | null;
+  latitude: number | null;
+  longitude: number | null;
   trade: One<{ slug: string; name: string }>;
 };
-
-type ServiceRow = {
-  id: string;
-  name: string;
-  description: string | null;
-  price_from: number | string;
-  duration_minutes: number;
-  needs_site_visit: boolean;
-  is_active: boolean;
-};
-
-function toService(r: ServiceRow): Service {
-  return {
-    id: r.id,
-    name: r.name,
-    description: r.description,
-    priceFrom: Number(r.price_from),
-    durationMinutes: r.duration_minutes,
-    needsSiteVisit: r.needs_site_visit,
-    isActive: r.is_active,
-  };
-}
 
 // An approved business as customers see it.
 export async function loadBusinessPublic(establishmentId: string): Promise<BusinessPublic | null> {
@@ -65,14 +48,14 @@ export async function loadBusinessPublic(establishmentId: string): Promise<Busin
   const [estRes, polRes, svcRes] = await Promise.all([
     supabase
       .from("establishments")
-      .select("id, name, description, barangay, address, phone, trade:service_trades(slug, name)")
+      .select("id, name, description, barangay, address, phone, latitude, longitude, trade:service_trades(slug, name)")
       .eq("id", establishmentId)
       .eq("status", "approved")
       .maybeSingle(),
     supabase.from("establishment_policies").select(POLICY_COLUMNS).eq("establishment_id", establishmentId).maybeSingle(),
     supabase
       .from("services")
-      .select("id, name, description, price_from, duration_minutes, needs_site_visit, is_active")
+      .select(SERVICE_COLUMNS)
       .eq("establishment_id", establishmentId)
       .eq("is_active", true)
       .order("name"),
@@ -92,6 +75,7 @@ export async function loadBusinessPublic(establishmentId: string): Promise<Busin
     phone: e.phone,
     tradeSlug: trade?.slug ?? null,
     tradeName: trade?.name ?? null,
+    pin: typeof e.latitude === "number" && typeof e.longitude === "number" ? { lat: e.latitude, lng: e.longitude } : null,
     policies: policiesFromRow(polRes.data),
     services: ((svcRes.data ?? []) as ServiceRow[]).map(toService),
   };
@@ -199,6 +183,9 @@ export async function listBusinessBookings(establishmentId: string): Promise<{ i
 }
 
 // ---------- One booking ----------
+// an extra charge; it counts only when the customer agreed
+export type BookingCharge = { id: string; label: string; amount: number; reason: string; status: "pending" | "agreed" | "refused" };
+
 export type BookingPayment = {
   id: string;
   kind: "down_payment" | "balance";
@@ -211,17 +198,66 @@ export type BookingPayment = {
   receiptUrl: string | null;
 };
 
+// who was chosen for the job (migration 016)
+export type CrewMember = { staffId: string; name: string; skill: string; label: string };
+
+export type BookingItem = {
+  // null when the service was deleted
+  serviceId: string | null;
+  serviceName: string;
+  category: string | null;
+  pricing: "fixed" | "starts_at";
+  price: number;
+  minMinutes: number | null;
+  maxMinutes: number;
+  // catering (migration 014): what it is, how many, which size, and the line total
+  kind: "service" | "package" | "dish" | "addon";
+  quantity: number;
+  sizeLabel: string | null;
+  unit: "fixed" | "per_guest";
+  lineTotal: number;
+};
+
+export type BookingPerson = { position: number; label: string | null; items: BookingItem[] };
+
 export type BookingDetail = BookingListItem & {
   customerId: string;
   customerName: string;
   customerPhone: string | null;
+  // set by businesses after they call (migration 012)
+  customerPhoneStatus: PhoneStatus;
   needsSiteVisit: boolean;
   addressLine: string;
+  municipality: string | null;
+  province: string | null;
+  pin: { lat: number; lng: number } | null;
   landmark: string | null;
   details: string;
   siteNotes: string | null;
   jobDetails: Record<string, unknown>;
   photoUrls: string[];
+  // menu bookings: who is booked and what each person picked
+  persons: BookingPerson[];
+  distanceKm: number | null;
+  transportEstimate: number | null;
+  // catering: number of guests, and the two questions (null = not asked)
+  guests: number | null;
+  wantsCrew: boolean | null;
+  wantsDecor: boolean | null;
+  decorNotes: string | null;
+  // the job (migration 015)
+  scheduledAt: string | null;
+  // a new date waiting for the customer's answer
+  offerAt: string | null;
+  offerNote: string | null;
+  // ticked steps and when: { supplies: "2026-12-26T02:10:00Z" }
+  checklist: Record<string, string>;
+  charges: BookingCharge[];
+  crew: CrewMember[];
+  finalTotal: number | null;
+  // confirmed payments, and what is still to pay
+  paid: number;
+  balance: number;
   surveyAt: string | null;
   /** true once the visit time has passed */
   surveyPassed: boolean;
@@ -242,16 +278,35 @@ export type BookingDetail = BookingListItem & {
 };
 
 const DETAIL_COLUMNS = `${LIST_COLUMNS}, customer_id, customer_phone, establishment_id, needs_site_visit, address_line, landmark,
+  municipality, province, latitude, longitude, distance_km, transport_estimate, guests,
+  wants_crew, wants_decor, decor_notes, scheduled_at, offer_at, offer_note, checklist, final_total,
   details, site_notes, job_details, photo_paths, survey_at, survey_note, quote_items, quote_note, quote_duration_minutes,
   quote_valid_until, quoted_at, down_payment_percent, down_payment_amount, decline_reason, cancel_reason,
   establishment:establishments(id, name, phone, barangay, address, trade:service_trades(slug))`;
 
 type DetailRow = Omit<ListRow, "establishment"> & {
   customer_id: string;
+  // catering (migration 014)
+  guests: number | null;
+  // migration 015
+  wants_crew: boolean | null;
+  wants_decor: boolean | null;
+  decor_notes: string | null;
+  scheduled_at: string | null;
+  offer_at: string | null;
+  offer_note: string | null;
+  checklist: Record<string, string> | null;
+  final_total: number | string | null;
   customer_phone: string | null;
   establishment_id: string;
   needs_site_visit: boolean;
   address_line: string;
+  municipality: string | null;
+  province: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  distance_km: number | string | null;
+  transport_estimate: number | string | null;
   landmark: string | null;
   details: string;
   site_notes: string | null;
@@ -298,7 +353,7 @@ export async function loadBooking(
   const r = data as DetailRow | null;
   if (!r) return null;
 
-  const [eventsRes, paymentsRes, polRes] = await Promise.all([
+  const [eventsRes, paymentsRes, polRes, personsRes, itemsRes, phoneRes, chargesRes, crewRes] = await Promise.all([
     supabase.from("booking_events").select("id, kind, note, created_at").eq("booking_id", r.id).order("id"),
     supabase
       .from("booking_payments")
@@ -306,28 +361,103 @@ export async function loadBooking(
       .eq("booking_id", r.id)
       .order("created_at"),
     supabase.from("establishment_policies").select(POLICY_COLUMNS).eq("establishment_id", r.establishment_id).maybeSingle(),
+    supabase.from("booking_persons").select("position, label").eq("booking_id", r.id).order("position"),
+    supabase
+      .from("booking_items")
+      .select("person_position, service_id, service_name, category, pricing, price, duration_min_minutes, duration_max_minutes, kind, quantity, size_label, unit, line_total")
+      .eq("booking_id", r.id),
+    supabase.rpc("booking_customer_phone_status", { p_booking_id: r.id }),
+    supabase.from("booking_charges").select("id, label, amount, reason, status").eq("booking_id", r.id).order("created_at"),
+    supabase.rpc("booking_crew_list", { p_booking_id: r.id }),
   ]);
+  if (crewRes.error) console.error("[bookings] crew:", crewRes.error.message, "(was migration 016 run?)");
+  if (chargesRes.error) console.error("[bookings] charges:", chargesRes.error.message, "(was migration 015 run?)");
+  if (phoneRes.error) console.error("[bookings] phone status:", phoneRes.error.message, "(was migration 012 run?)");
+  if (personsRes.error) console.error("[bookings] persons:", personsRes.error.message, "(was migration 011 run?)");
+  if (itemsRes.error) console.error("[bookings] items:", itemsRes.error.message, "(was migration 011 run?)");
   if (eventsRes.error) console.error("[bookings] events:", eventsRes.error.message);
   if (paymentsRes.error) console.error("[bookings] payments:", paymentsRes.error.message);
 
-  type PayRow = { id: string; kind: "down_payment" | "balance"; amount: number | string; method: string; reference_no: string; status: "pending" | "approved" | "rejected"; review_notes: string | null; created_at: string; receipt_path: string };
+  type PayRow = { id: string; kind: "down_payment" | "balance"; amount: number | string; method: string; reference_no: string | null; status: "pending" | "approved" | "rejected"; review_notes: string | null; created_at: string; receipt_path: string | null };
   const payRows = (paymentsRes.data ?? []) as PayRow[];
   const photoPaths = r.photo_paths ?? [];
-  const links = await signed([...photoPaths, ...payRows.map((p) => p.receipt_path)]);
+  const links = await signed([...photoPaths, ...payRows.flatMap((p) => p.receipt_path ?? [])]);
   const est = one(r.establishment);
+
+  type ItemRow = {
+    person_position: number;
+    service_id: string | null;
+    service_name: string;
+    category: string | null;
+    pricing: string;
+    price: number | string;
+    duration_min_minutes: number | null;
+    duration_max_minutes: number;
+    kind: string | null;
+    quantity: number | null;
+    size_label: string | null;
+    unit: string | null;
+    line_total: number | string | null;
+  };
+  const itemRows = (itemsRes.data ?? []) as ItemRow[];
+  const persons: BookingPerson[] = ((personsRes.data ?? []) as { position: number; label: string | null }[]).map((p) => ({
+    position: p.position,
+    label: p.label,
+    items: itemRows
+      .filter((i) => i.person_position === p.position)
+      .map((i) => ({
+        serviceId: i.service_id,
+        serviceName: i.service_name,
+        category: i.category,
+        pricing: i.pricing === "fixed" ? "fixed" : "starts_at",
+        price: Number(i.price),
+        minMinutes: i.duration_min_minutes,
+        maxMinutes: i.duration_max_minutes,
+        kind: i.kind === "package" || i.kind === "dish" || i.kind === "addon" ? i.kind : "service",
+        quantity: i.quantity ?? 1,
+        sizeLabel: i.size_label,
+        unit: i.unit === "per_guest" ? "per_guest" : "fixed",
+        lineTotal: i.line_total == null ? Number(i.price) : Number(i.line_total),
+      })),
+  }));
+  const num = (v: number | string | null) => (v === null ? null : Number(v));
+  const charges = ((chargesRes.data ?? []) as (Omit<BookingCharge, "amount"> & { amount: number | string })[]).map((c) => ({ ...c, amount: Number(c.amount) }));
+  const paid = payRows.filter((p) => p.status === "approved").reduce((t, p) => t + Number(p.amount), 0);
+  // before the final bill: quotation + agreed extras
+  const total = num(r.final_total ?? null) ?? charges.filter((c) => c.status === "agreed").reduce((t, c) => t + c.amount, Number(r.quote_total ?? 0));
 
   return {
     ...toListItem({ ...r, establishment: est ? { name: est.name } : null }, "customerId" in side ? "customer" : "business"),
     customerId: r.customer_id,
     customerName: r.customer_name,
     customerPhone: r.customer_phone,
+    customerPhoneStatus: isPhoneStatus(phoneRes.data) ? phoneRes.data : "unconfirmed",
     needsSiteVisit: r.needs_site_visit,
     addressLine: r.address_line,
+    municipality: r.municipality,
+    province: r.province,
+    pin: typeof r.latitude === "number" && typeof r.longitude === "number" ? { lat: r.latitude, lng: r.longitude } : null,
     landmark: r.landmark,
     details: r.details,
     siteNotes: r.site_notes,
     jobDetails: r.job_details ?? {},
     photoUrls: photoPaths.map((p) => links.get(p)).filter((u): u is string => !!u),
+    persons,
+    distanceKm: num(r.distance_km),
+    transportEstimate: num(r.transport_estimate),
+    guests: r.guests ?? null,
+    wantsCrew: r.wants_crew ?? null,
+    wantsDecor: r.wants_decor ?? null,
+    decorNotes: r.decor_notes ?? null,
+    scheduledAt: r.scheduled_at ?? null,
+    offerAt: r.offer_at ?? null,
+    offerNote: r.offer_note ?? null,
+    checklist: r.checklist ?? {},
+    charges,
+    crew: ((crewRes.data ?? []) as { staff_id: string; name: string; skill: string; label: string }[]).map((c) => ({ staffId: c.staff_id, name: c.name, skill: c.skill, label: c.label })),
+    finalTotal: num(r.final_total ?? null),
+    paid: Math.round(paid * 100) / 100,
+    balance: Math.max(0, Math.round((total - paid) * 100) / 100),
     surveyAt: r.survey_at,
     surveyPassed: !!r.survey_at && new Date(r.survey_at).getTime() <= Date.now(),
     surveyNote: r.survey_note,
@@ -355,11 +485,11 @@ export async function loadBooking(
       kind: p.kind,
       amount: Number(p.amount),
       method: p.method,
-      referenceNo: p.reference_no,
+      referenceNo: p.reference_no ?? "",
       status: p.status,
       reviewNotes: p.review_notes,
       createdAt: p.created_at,
-      receiptUrl: links.get(p.receipt_path) ?? null,
+      receiptUrl: p.receipt_path ? (links.get(p.receipt_path) ?? null) : null,
     })),
   };
 }

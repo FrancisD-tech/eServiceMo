@@ -2,34 +2,28 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { AddressFields } from "@/components/address-fields";
+import { LocationPicker } from "@/components/location-picker";
 import { PhotoPicker } from "@/components/photo-picker";
 import { FieldError, inputClass, primaryButton } from "@/components/ui";
 import { jobFieldsFor, validateJobDetails, type JobField } from "@/lib/bookings/job-fields";
-import { formatWorkingDays, type Policies } from "@/lib/bookings/policies";
+import { formatWorkingDays, timeSlots, type Policies } from "@/lib/bookings/policies";
 import { addDays, formatTime12 } from "@/lib/bookings/status";
 import { BOOKING_DAYS_AHEAD, validateBookingRequest } from "@/lib/bookings/validation";
-import { BARANGAYS } from "@/lib/locations";
+import type { Pin } from "@/lib/geo";
 
 type Values = {
   preferredDate: string;
   preferredTime: string;
   barangay: string;
   addressLine: string;
+  municipality: string;
+  province: string;
   landmark: string;
   details: string;
   siteNotes: string;
 };
 
-// Half-hour start times from opening until 30 minutes before closing.
-function timeSlots(opensAt: string, closesAt: string): string[] {
-  const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
-  const out: string[] = [];
-  const first = Math.ceil(toMin(opensAt) / 30) * 30;
-  for (let m = first; m < toMin(closesAt); m += 30) {
-    out.push(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
-  }
-  return out;
-}
 
 function JobInput({ f, value, error, onChange }: { f: JobField; value: string; error?: string; onChange: (v: string) => void }) {
   const id = `job_${f.key}`;
@@ -113,7 +107,8 @@ export function BookingRequestForm({
   tradeSlug: string | null;
   policies: Policies;
   today: string;
-  defaults: { barangay: string; addressLine: string };
+  // the customer's home address, used as the job site unless they change it
+  defaults: { barangay: string; addressLine: string; municipality: string; province: string; pin: Pin | null };
 }) {
   const router = useRouter();
   const [v, setV] = useState<Values>({
@@ -121,12 +116,15 @@ export function BookingRequestForm({
     preferredTime: "",
     barangay: defaults.barangay,
     addressLine: defaults.addressLine,
+    municipality: defaults.municipality,
+    province: defaults.province,
     landmark: "",
     details: "",
     siteNotes: "",
   });
   const fields = jobFieldsFor(tradeSlug);
   const [job, setJob] = useState<Record<string, string>>({});
+  const [pin, setPin] = useState<Pin | null>(defaults.pin);
   const [photos, setPhotos] = useState<(File | null)[]>([null, null, null]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState("");
@@ -141,7 +139,7 @@ export function BookingRequestForm({
   function showErrors(errs: Record<string, string>, message: string) {
     setErrors(errs);
     setFormError(message);
-    // Move to the first field with a problem.
+    // jump to the first field with a problem
     requestAnimationFrame(() => {
       const el = document.querySelector<HTMLElement>('form [aria-invalid="true"]');
       el?.focus();
@@ -151,7 +149,8 @@ export function BookingRequestForm({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
-    const checked = validateBookingRequest({ ...v, serviceId }, policies);
+    const where = { latitude: pin?.lat ?? "", longitude: pin?.lng ?? "" };
+    const checked = validateBookingRequest({ ...v, ...where, serviceId }, policies);
     const jobChecked = validateJobDetails(tradeSlug, job);
     const errs = { ...(checked.ok ? {} : checked.errors), ...(jobChecked.ok ? {} : jobChecked.errors) };
     if (Object.keys(errs).length) return showErrors(errs, "Please fix the highlighted fields.");
@@ -162,6 +161,8 @@ export function BookingRequestForm({
       const body = new FormData();
       body.append("serviceId", serviceId);
       for (const [k, val] of Object.entries(v)) body.append(k, val);
+      body.append("latitude", pin ? String(pin.lat) : "");
+      body.append("longitude", pin ? String(pin.lng) : "");
       body.append("job", JSON.stringify(jobChecked.ok ? jobChecked.value : {}));
       photos.forEach((p, i) => {
         if (p) body.append(`photo${i}`, p);
@@ -222,28 +223,26 @@ export function BookingRequestForm({
 
       <fieldset className="rounded-xl border border-[var(--rule)] bg-white p-5">
         <legend className="px-1 text-lg font-bold tracking-tight">Where</legend>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label htmlFor="barangay" className="text-sm font-medium">
-              Barangay (Ipil)
-            </label>
-            <select id="barangay" value={v.barangay} onChange={(e) => set("barangay", e.target.value)} aria-invalid={errors.barangay ? true : undefined} aria-describedby={err("barangay")} className={inputClass}>
-              <option value="">Choose a barangay</option>
-              {BARANGAYS.map((b) => (
-                <option key={b.name} value={b.name}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-            <FieldError id="barangay-error" text={errors.barangay} />
-          </div>
-          <div>
-            <label htmlFor="addressLine" className="text-sm font-medium">
-              Street, purok or house no.
-            </label>
-            <input id="addressLine" maxLength={200} value={v.addressLine} onChange={(e) => set("addressLine", e.target.value)} aria-invalid={errors.addressLine ? true : undefined} aria-describedby={err("addressLine")} className={inputClass} />
-            <FieldError id="addressLine-error" text={errors.addressLine} />
-          </div>
+        <p className="mb-4 text-sm">We filled in your home address. Change it if the job is somewhere else.</p>
+        <LocationPicker
+          id="job-pin"
+          area="anywhere"
+          label="Pin the job site on the map"
+          hint="Helps the crew find the place. Use your location, search, or tap the map."
+          value={pin}
+          error={errors.pin}
+          onPick={(p, found) => {
+            setPin(p);
+            setErrors((e) => ({ ...e, pin: "" }));
+            if (found.barangay !== null) set("barangay", found.barangay);
+            if (found.town) set("municipality", found.town);
+            if (found.province) set("province", found.province);
+            if (found.addressLine) set("addressLine", found.addressLine);
+          }}
+          onClear={() => setPin(null)}
+        />
+        <div className="mt-4">
+          <AddressFields values={v} errors={errors} onChange={(name, val) => set(name, val)} />
         </div>
         <div className="mt-4">
           <label htmlFor="landmark" className="text-sm font-medium">

@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { CateringManager } from "@/components/business/catering-manager";
 import { ServicesManager } from "@/components/business/services-manager";
 import { BUSINESS_NAV } from "@/lib/nav";
 import { CustomerShell } from "@/components/customer/customer-shell";
@@ -20,7 +21,12 @@ async function Services() {
       profileLabel="Business details"
     >
       {data ? (
-        <ServicesManager services={data.services} />
+        data.establishment.tradeSlug === "catering" ? (
+          // catering has its own menu: packages, dishes, add-ons
+          <CateringManager services={data.services} />
+        ) : (
+          <ServicesManager services={data.services} tradeSlug={data.establishment.tradeSlug} />
+        )
       ) : (
         <p role="alert" className="font-medium text-[var(--danger)]">
           Your services could not be loaded. Refresh to try again.

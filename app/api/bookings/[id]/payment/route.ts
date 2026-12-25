@@ -9,7 +9,8 @@ import { rpcFailure } from "@/lib/bookings/errors";
 import { validatePaymentFields } from "@/lib/bookings/validation";
 
 // POST /api/bookings/:id/payment   (multipart form: method, referenceNo, amount, receipt)
-// The customer sends the down payment receipt for the business to check.
+// The customer sends the receipt of the down payment, or of the balance after
+// the job, for the business to check.
 // Stored as booking-files/<customer id>/<booking id>/receipts/<random>.<ext>.
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!isSameOrigin(request)) return failure(403, "bad_origin", "This request must come from the eServiceMo website.");
@@ -22,13 +23,26 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const supabase = await createClient();
   const { data: b, error: readError } = await supabase
     .from("bookings")
-    .select("status, down_payment_amount, quote_total")
+    .select("status, down_payment_amount, quote_total, final_total")
     .eq("id", id)
     .eq("customer_id", user.id)
     .maybeSingle();
   if (readError) console.error("[payment] read booking:", readError.message);
   if (!b) return failure(404, "not_found", "That booking was not found.");
-  if (b.status !== "awaiting_down_payment") return failure(409, "wrong_status", "This booking is not waiting for a down payment. Refresh the page.");
+  const balance = b.status === "balance_due";
+  if (b.status !== "awaiting_down_payment" && !balance) return failure(409, "wrong_status", "This booking is not waiting for a payment. Refresh the page.");
+
+  let min = Number(b.down_payment_amount);
+  let max = Number(b.quote_total);
+  if (balance) {
+    const { data: pays, error: payError } = await supabase.from("booking_payments").select("amount").eq("booking_id", id).eq("status", "approved");
+    if (payError) {
+      console.error("[payment] read payments:", payError.message);
+      return failure(500, "server_error", "Something went wrong. Please try again.");
+    }
+    const paid = (pays ?? []).reduce((t, p) => t + Number(p.amount), 0);
+    min = max = Math.round((Number(b.final_total) - paid) * 100) / 100;
+  }
 
   let form: FormData;
   try {
@@ -42,8 +56,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   };
   const checked = validatePaymentFields(
     { method: text("method"), referenceNo: text("referenceNo"), amount: text("amount") },
-    Number(b.down_payment_amount),
-    Number(b.quote_total)
+    min,
+    max,
+    balance
   );
   const fields = { ...checked.errors };
 

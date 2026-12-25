@@ -3,12 +3,16 @@ import { ownerOrError } from "@/lib/business/api-auth";
 import { createClient } from "@/lib/supabase/server";
 import { rpcFailure } from "@/lib/bookings/errors";
 import { validateQuote, validateReason, validateSurvey } from "@/lib/bookings/validation";
+import { loadTradeSlug } from "@/lib/business/home";
+import { validateCateringQuote } from "@/lib/catering-quote";
 
 // POST /api/business/bookings/:id   JSON { action, ... }
 //   survey:         { date: "YYYY-MM-DD", time: "HH:MM", note? }
-//   quote:          { items: [{label, amount}], durationHours, validDays, note? }
+//   quote:          { items: [{label, amount}], durationHours, validDays, note?, downPaymentPercent? }
+//                   (catering: downPaymentPercent is required, 1 to 100)
 //   decline:        { reason }
 //   review_payment: { paymentId, decision: "approved" | "rejected", reason? }
+//   phone:          { result: "confirmed" | "wrong" }   after calling the customer
 // The database function checks the booking belongs to this business and is
 // at the right step.
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -42,7 +46,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       return success({ message: "Site visit scheduled." });
     }
     case "quote": {
-      const v = validateQuote(body);
+      // catering has its own rules (down payment 1% to 100%), see lib/catering-quote.ts
+      const catering = (await loadTradeSlug(auth.user.establishmentId)) === "catering";
+      const v = catering ? validateCateringQuote(body) : validateQuote(body);
       if (!v.ok) return failure(400, "validation_failed", "Please fix the highlighted fields.", v.errors);
       const { error } = await supabase.rpc("business_send_quote", {
         p_booking_id: id,
@@ -50,6 +56,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         p_note: v.value.note,
         p_duration_minutes: v.value.durationMinutes,
         p_valid_days: v.value.validDays,
+        p_down_payment_percent: v.value.downPaymentPercent,
       });
       if (error) return rpcFailure(error, "booking quote");
       return success({ message: "Quotation sent." });
@@ -60,6 +67,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       const { error } = await supabase.rpc("business_decline_booking", { p_booking_id: id, p_reason: v.value.reason });
       if (error) return rpcFailure(error, "booking decline");
       return success({ message: "Request declined." });
+    }
+    case "phone": {
+      const result = body.result === "confirmed" || body.result === "wrong" ? body.result : null;
+      if (!result) return failure(400, "bad_request", "Choose whether the number works.");
+      const { error } = await supabase.rpc("business_mark_phone", { p_booking_id: id, p_result: result });
+      if (error) return rpcFailure(error, "booking phone");
+      return success({ message: result === "confirmed" ? "Number confirmed." : "Number marked wrong." });
     }
     case "review_payment": {
       const paymentId = typeof body.paymentId === "string" ? body.paymentId : "";

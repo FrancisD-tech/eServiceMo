@@ -1,13 +1,13 @@
 import { failure, readJson, success } from "@/lib/http";
 import { ownerOrError } from "@/lib/business/api-auth";
-import { validateService } from "@/lib/business/validation";
+import { serviceColumnsFromBody } from "@/lib/business/service-input";
 import { createClient } from "@/lib/supabase/server";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // PATCH /api/business/services/:id
-//   { isActive }                    show or hide the service
-//   { name, description, priceFrom, durationHours, needsSiteVisit }   edit it
+//   { isActive }     show or hide it
+//   the same body as POST   edit it
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!UUID_RE.test(id)) return failure(404, "not_found", "Service not found.");
@@ -22,15 +22,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (Object.keys(body).length === 1 && typeof body.isActive === "boolean") {
     changes = { is_active: body.isActive };
   } else {
-    const input = validateService(body);
-    if (!input.ok) return failure(400, "validation_failed", "Please fix the highlighted fields.", input.errors);
-    changes = {
-      name: input.value.name,
-      description: input.value.description,
-      price_from: input.value.priceFrom,
-      duration_minutes: input.value.durationMinutes,
-      needs_site_visit: input.value.needsSiteVisit,
-    };
+    const input = await serviceColumnsFromBody(body, auth.user.establishmentId);
+    if (!input.ok) return input.response;
+    changes = input.columns;
   }
 
   const supabase = await createClient();
@@ -43,7 +37,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     .select("id");
   if (error) {
     console.error("[services] update failed:", error.code, error.message);
-    return failure(500, "save_failed", "The service could not be saved. Please try again.");
+    return failure(500, "save_failed", "It could not be saved. Please try again.");
   }
   if (!data || data.length === 0) return failure(404, "not_found", "Service not found.");
   return success({ message: "Saved." });

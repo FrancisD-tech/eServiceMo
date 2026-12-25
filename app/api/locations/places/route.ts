@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { allowSearch, searchPlaces } from "@/lib/places";
 import { resolveBarangay } from "@/lib/locations";
 
-// GET /api/locations/places?q=rizal&barangay=Sanito
+// GET /api/locations/places?q=rizal&barangay=Sanito&scope=ph
+// scope=ipil (default) searches around Ipil only, scope=ph searches the whole country.
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const q = (searchParams.get("q") ?? "").trim().replace(/\s+/g, " ");
@@ -20,6 +21,7 @@ export async function GET(request: Request) {
   }
 
   const barangay = resolveBarangay(searchParams.get("barangay") ?? "");
-  const result = await searchPlaces(q, barangay);
+  const scope = searchParams.get("scope") === "ph" ? "ph" : "ipil";
+  const result = await searchPlaces(q, barangay, scope);
   return NextResponse.json({ ok: true, enabled: result.enabled, suggestions: result.suggestions });
 }

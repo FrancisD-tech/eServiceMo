@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AccountMenu } from "@/components/customer/account-menu";
 import { CustomerTabBar, CustomerTopNav } from "@/components/customer/customer-nav";
+import { NotificationBell } from "@/components/notification-bell";
 import { CUSTOMER_NAV, type NavItem } from "@/lib/nav";
 import { BrandRoot, LogoMark } from "@/components/brand-shell";
 
@@ -17,6 +18,7 @@ export function CustomerShell({
   name,
   email,
   barangay,
+  town,
   children,
   band,
   navItems = CUSTOMER_NAV,
@@ -26,6 +28,8 @@ export function CustomerShell({
   name: string | null;
   email: string | null;
   barangay: string | null;
+  // town shown next to the barangay; Ipil if not given
+  town?: string | null;
   children: React.ReactNode;
   /** Optional dark area that continues the top bar (used by the home page). */
   band?: React.ReactNode;
@@ -36,7 +40,7 @@ export function CustomerShell({
   return (
     <BrandRoot>
       <div className="bg-[var(--ink)] text-white">
-        <header className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+        <header className="relative mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           <div className="flex min-w-0 items-center gap-3 md:gap-6">
             <Link
               href="/dashboard"
@@ -54,19 +58,22 @@ export function CustomerShell({
                   <circle cx="12" cy="10" r="2.5" />
                 </svg>
                 <span>
-                  {barangay} · Ipil
+                  {barangay} · {town || "Ipil"}
                 </span>
               </span>
             ) : null}
             <CustomerTopNav items={navItems} />
           </div>
-          <AccountMenu
-            initials={initialsOf(name, email)}
-            name={name ?? "Your account"}
-            email={email}
-            profileHref={profileHref}
-            profileLabel={profileLabel}
-          />
+          <div className="flex shrink-0 items-center gap-1">
+            <NotificationBell />
+            <AccountMenu
+              initials={initialsOf(name, email)}
+              name={name ?? "Your account"}
+              email={email}
+              profileHref={profileHref}
+              profileLabel={profileLabel}
+            />
+          </div>
         </header>
         {band}
       </div>

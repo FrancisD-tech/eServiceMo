@@ -2,12 +2,22 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { BusinessBookingActions } from "@/components/business/booking-actions";
+import { CrewPanel } from "@/components/business/crew-panel";
+import { JobPanel } from "@/components/business/job-panel";
+import { cateringLineDetail, cateringLineLabel, toBePriced } from "@/components/bookings/catering-summary";
+import { JobBill, JobProgress } from "@/components/bookings/job-parts";
+import { PhoneCheck } from "@/components/business/phone-check";
 import { Card, Facts, NextStep, PaymentList, QuoteDetails, RequestDetails, StatusBadge, SurveyDetails, Timeline } from "@/components/bookings/booking-parts";
 import { CustomerShell } from "@/components/customer/customer-shell";
 import { loadBooking } from "@/lib/bookings/data";
 import { formatRef, manilaToday } from "@/lib/bookings/status";
+import { bookingStyleOf } from "@/lib/trades";
+import { loadBusinessHome } from "@/lib/business/home";
 import { requireOwner } from "@/lib/business/session";
 import { BUSINESS_NAV } from "@/lib/nav";
+import { loadStaff } from "@/lib/staff";
+import { isDelivery, isJob, needsOf, skillsOf, workflowOf } from "@/lib/workflow";
+import { loadScheduledTimes } from "@/lib/workflow/jobs";
 
 export const metadata = { title: "Booking | eServiceMo" };
 
@@ -17,6 +27,42 @@ async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
   const b = await loadBooking(id, { establishmentId: user.establishmentId });
   if (!b) notFound();
   const pending = b.payments.find((p) => p.status === "pending") ?? null;
+
+  const catering = b.business?.tradeSlug === "catering";
+  const workflow = workflowOf(b.business?.tradeSlug);
+  // the decision support: staff, leave and other jobs
+  const [staffData, home] = await Promise.all([loadStaff(user.establishmentId), loadBusinessHome(user.establishmentId)]);
+  const need = needsOf(b);
+  const now = new Date().toISOString();
+  const otherJobs = ["ready_to_schedule", "scheduled", "paused"].includes(b.status) ? await loadScheduledTimes(user.establishmentId, b.id) : [];
+
+  // menu and catering bookings: start the quotation from what the customer picked
+  const many = b.persons.length > 1;
+  const cateringItems = b.persons.flatMap((p) => p.items).filter((i) => i.kind !== "service");
+  const transportLine = { label: b.distanceKm !== null ? `Transport (about ${b.distanceKm} km)` : "Transport", amount: b.transportEstimate };
+  const suggestedQuote = cateringItems.length
+    ? {
+        // "Fiesta package (₱350.00 × 50 guests)"
+        items: [
+          ...cateringItems.map((i) => {
+            const d = cateringLineDetail(i);
+            return { label: (d ? `${cateringLineLabel(i)} (${d})` : cateringLineLabel(i)).slice(0, 80), amount: toBePriced(i) ? null : i.lineTotal };
+          }),
+          transportLine,
+        ],
+        // catering: set the real event time in the quotation
+        durationMinutes: isDelivery(b) ? 60 : 240,
+      }
+    : bookingStyleOf(b.business?.tradeSlug) === "menu"
+      ? {
+          items: [
+            ...b.persons.flatMap((p) => p.items.map((i) => ({ label: (many ? `${i.serviceName} (${p.label?.trim() || `Person ${p.position}`})` : i.serviceName).slice(0, 80), amount: i.price }))),
+            transportLine,
+          ],
+          // one staff doing everything; lower it if you send more staff
+          durationMinutes: b.persons.reduce((sum, p) => sum + p.items.reduce((m, i) => m + i.maxMinutes, 0), 0),
+        }
+      : null;
 
   return (
     <CustomerShell name={user.fullName} email={user.email} barangay={null} navItems={[...BUSINESS_NAV]} profileHref="/dashboard#details" profileLabel="Business details">
@@ -30,7 +76,17 @@ async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
         </div>
         <StatusBadge status={b.status} side="business" />
       </div>
-      <NextStep status={b.status} side="business" />
+      {catering && b.status === "requested" && !b.needsSiteVisit ? (
+        <p className="mt-2 max-w-2xl">
+          {b.wantsDecor
+            ? "New request with decoration. Call the customer about the design, then send the quotation or visit the venue first."
+            : isDelivery(b)
+              ? "New request, food delivery only. Send a quotation or decline it."
+              : "New request. Send a quotation or decline it."}
+        </p>
+      ) : (
+        <NextStep status={b.status} side="business" />
+      )}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
         <div className="space-y-6">
@@ -42,11 +98,49 @@ async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
             surveyDone={b.surveyPassed}
             downPaymentPercent={b.status === "quoted" ? (b.downPaymentPercent ?? b.policies.downPaymentPercent) : b.policies.downPaymentPercent}
             existingQuote={b.quotedAt ? { items: b.quoteItems, durationMinutes: b.quoteDurationMinutes, note: b.quoteNote } : null}
+            suggestedQuote={suggestedQuote}
             pendingPayment={pending ? { id: pending.id, amount: pending.amount, referenceNo: pending.referenceNo } : null}
             today={manilaToday()}
             opensAt={b.policies.opensAt}
             closesAt={b.policies.closesAt}
+            catering={catering}
+            decor={!!b.wantsDecor}
           />
+          {b.scheduledAt && ["scheduled", "on_the_way", "in_progress"].includes(b.status) ? (
+            <CrewPanel
+              // start fresh when the date or the saved crew changes
+              key={`${b.scheduledAt}-${b.crew.map((c) => c.staffId + c.label).join()}`}
+              need={need}
+              data={staffData}
+              at={b.scheduledAt}
+              now={now}
+              saved={b.crew}
+              skills={skillsOf(b.business?.tradeSlug, home?.services ?? [])}
+            />
+          ) : null}
+          <JobPanel
+            // start the forms fresh after each step
+            key={`${b.status}-${b.offerAt}-${b.scheduledAt}`}
+            bookingId={b.id}
+            status={b.status}
+            preferred={{ date: b.preferredDate, time: b.preferredTime }}
+            scheduledAt={b.scheduledAt}
+            offerAt={b.offerAt}
+            offerNote={b.offerNote}
+            minutes={b.quoteDurationMinutes ?? 60}
+            otherJobs={otherJobs.map((j) => ({ ...j, refNo: formatRef(j.refNo) }))}
+            today={manilaToday()}
+            delivery={isDelivery(b)}
+            canPause={workflow.canPause}
+            steps={isJob(b.status) ? workflow.steps(b).map((s) => ({ ...s, done: !!b.checklist[s.key] })) : []}
+            charges={b.charges}
+            balance={b.balance}
+            need={need}
+            staffData={staffData}
+            now={now}
+          />
+          <JobProgress b={b} side="business" />
+          <JobBill b={b} />
           <RequestDetails b={b} tradeSlug={b.business?.tradeSlug ?? null} />
           <SurveyDetails b={b} />
           <QuoteDetails b={b} />
@@ -59,13 +153,14 @@ async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
                 ["Name", b.customerName],
                 [
                   "Mobile",
-                  b.customerPhone ? (
-                    <a href={`tel:${b.customerPhone}`} className="font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[var(--teal)]">
-                      {b.customerPhone}
-                    </a>
-                  ) : (
-                    "Not given"
-                  ),
+                  <PhoneCheck
+                    key="phone"
+                    bookingId={b.id}
+                    phone={b.customerPhone}
+                    status={b.customerPhoneStatus}
+                    // the number can be marked while the booking is still open
+                    canMark={!["declined", "cancelled"].includes(b.status)}
+                  />,
                 ],
               ]}
             />

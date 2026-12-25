@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { initialsOf } from "@/components/customer/customer-shell";
 import { LogoutButtonPlain } from "@/components/customer/logout-plain";
+import { PhoneForm } from "@/components/customer/phone-form";
 import { VerificationBadge, VerificationPanel } from "@/components/customer/verification-panel";
 import type { CustomerHomeData } from "@/lib/customer/home";
-import { formatBarangayLabel } from "@/lib/locations";
+import { formatAddress } from "@/lib/locations";
 
 function Card({ title, id, children }: { title: string; id: string; children: React.ReactNode }) {
   return (
@@ -18,9 +19,7 @@ function Card({ title, id, children }: { title: string; id: string; children: Re
 
 export function ProfileView({ data, email }: { data: CustomerHomeData; email: string | null }) {
   const { profile, verification } = data;
-  const address =
-    [profile.addressLine, profile.barangay ? formatBarangayLabel(profile.barangay) : null].filter(Boolean).join(", ") ||
-    "Not set";
+  const address = formatAddress(profile) || "Not set";
 
   return (
     <div className="space-y-5">
@@ -43,12 +42,14 @@ export function ProfileView({ data, email }: { data: CustomerHomeData; email: st
 
       <Card title="Your details" id="details">
         <dl className="divide-y divide-[var(--rule)]">
-          {[
-            ["Name", profile.fullName ?? "Not set"],
-            ["Mobile number", profile.phone ?? "Not set"],
-            ["Email", email ?? "Not set"],
-            ["Address", address],
-          ].map(([label, value]) => (
+          {(
+            [
+              ["Name", profile.fullName ?? "Not set"],
+              ["Mobile number", <PhoneForm key="phone" phone={profile.phone} status={profile.phoneStatus} />],
+              ["Email", email ?? "Not set"],
+              ["Address", address],
+            ] as [string, React.ReactNode][]
+          ).map(([label, value]) => (
             <div key={label} className="grid gap-0.5 py-3 first:pt-0 last:pb-0 sm:grid-cols-[10rem_1fr] sm:gap-4">
               <dt className="text-sm font-medium">{label}</dt>
               <dd className="min-w-0 [overflow-wrap:anywhere]">{value}</dd>

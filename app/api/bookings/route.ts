@@ -42,6 +42,10 @@ export async function POST(request: Request) {
       preferredTime: text("preferredTime"),
       barangay: text("barangay"),
       addressLine: text("addressLine"),
+      municipality: text("municipality"),
+      province: text("province"),
+      latitude: text("latitude"),
+      longitude: text("longitude"),
       landmark: text("landmark"),
       details: text("details"),
       siteNotes: text("siteNotes"),
@@ -102,6 +106,10 @@ export async function POST(request: Request) {
     p_site_notes: v.siteNotes,
     p_job_details: job.value,
     p_photo_paths: paths,
+    p_municipality: v.municipality,
+    p_province: v.province,
+    p_latitude: v.pin?.lat ?? null,
+    p_longitude: v.pin?.lng ?? null,
   });
   if (error) {
     if (paths.length) console.error("[booking] request not saved; photos left in storage:", paths.join(", "));

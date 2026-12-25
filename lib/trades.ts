@@ -9,3 +9,11 @@ export const TRADES = [
 export function isTradeSlug(value: string): boolean {
   return TRADES.some((trade) => trade.slug === value);
 }
+
+export type BookingStyle = "menu" | "job" | "event";
+
+export function bookingStyleOf(slug: string | null | undefined): BookingStyle {
+  if (slug === "beauty-wellness") return "menu";
+  if (slug === "catering") return "event";
+  return "job";
+}

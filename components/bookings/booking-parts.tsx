@@ -1,5 +1,3 @@
-// Read-only pieces of a booking page, shared by the customer and business views.
-// Plain server components (no browser code).
 import Link from "next/link";
 import { formatDuration, formatPeso } from "@/lib/business/format";
 import type { BookingDetail, BookingListItem, BookingPayment } from "@/lib/bookings/data";
@@ -16,7 +14,11 @@ import {
   type BookingStatus,
 } from "@/lib/bookings/status";
 import { paymentMethodLabel } from "@/lib/bookings/validation";
-import { formatBarangayLabel } from "@/lib/locations";
+import { mapLink } from "@/lib/geo";
+import { formatAddress } from "@/lib/locations";
+import { bookingStyleOf } from "@/lib/trades";
+import { CateringSummary } from "@/components/bookings/catering-summary";
+import { MenuSummary } from "@/components/bookings/menu-summary";
 
 export function StatusBadge({ status, side }: { status: BookingStatus; side: "customer" | "business" }) {
   const info = STATUS_INFO[status];
@@ -87,23 +89,58 @@ export function NextStep({ status, side }: { status: BookingStatus; side: "custo
 
 export function RequestDetails({ b, tradeSlug }: { b: BookingDetail; tradeSlug: string | null }) {
   const extra = describeJobDetails(tradeSlug, b.jobDetails);
+  const menu = bookingStyleOf(tradeSlug) === "menu" && b.persons.some((p) => p.items.length);
+  // catering bookings made with the catering form (older ones show like a job)
+  const cateringItems = b.persons.flatMap((p) => p.items).filter((i) => i.kind !== "service");
+  const catering = cateringItems.length > 0;
   return (
     <Card title="Request">
+      {menu ? (
+        <div className="mb-4">
+          <MenuSummary persons={b.persons} transportEstimate={b.transportEstimate} distanceKm={b.distanceKm} />
+        </div>
+      ) : null}
+      {catering ? (
+        <div className="mb-4">
+          <CateringSummary items={cateringItems} transportEstimate={b.transportEstimate} distanceKm={b.distanceKm} />
+        </div>
+      ) : null}
       <Facts
         rows={[
-          ["Service", b.serviceName],
-          ["Preferred", `${formatDateLong(b.preferredDate)}, ${fmtTime(b.preferredTime)}`],
-          ["Address", `${b.addressLine}, ${formatBarangayLabel(b.barangay)}`],
+          ...(menu
+            ? ([["Persons", String(b.persons.length)]] as [string, string][])
+            : catering
+              ? ([["Guests", String(b.guests ?? "")]] as [string, string][])
+              : ([["Service", b.serviceName]] as [string, string][])),
+          ...(b.wantsCrew !== null ? ([["Serving crew", b.wantsCrew ? "Yes" : "No"]] as [string, string][]) : []),
+          ...(b.wantsDecor !== null ? ([["Decorator", b.wantsDecor ? "Yes" : "No"]] as [string, string][]) : []),
+          ...(b.decorNotes ? ([["Theme or colors", b.decorNotes]] as [string, string][]) : []),
+          [catering ? "Event" : "Preferred", `${formatDateLong(b.preferredDate)}, ${fmtTime(b.preferredTime)}`],
+          ["Address", formatAddress(b)],
+          ...(b.pin
+            ? ([
+                [
+                  "Map",
+                  <a key="map" href={mapLink(b.pin)} target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[var(--teal)]">
+                    Open the pin in a map<span className="sr-only"> (opens in a new tab)</span>
+                  </a>,
+                ],
+              ] as [string, React.ReactNode][])
+            : []),
           ...(b.landmark ? ([["Landmark", b.landmark]] as [string, string][]) : []),
           ...extra,
           ...(b.siteNotes ? ([["Site access", b.siteNotes]] as [string, string][]) : []),
         ]}
       />
-      <p className="mt-4 font-medium">Description</p>
-      <p className="mt-1 whitespace-pre-line [overflow-wrap:anywhere]">{b.details}</p>
+      {b.details.trim() ? (
+        <>
+          <p className="mt-4 font-medium">{menu || catering ? "Notes" : "Description"}</p>
+          <p className="mt-1 whitespace-pre-line [overflow-wrap:anywhere]">{b.details}</p>
+        </>
+      ) : null}
       {b.photoUrls.length ? (
         <>
-          <p className="mt-4 font-medium">Photos</p>
+          <p className="mt-4 font-medium">{catering ? "Design they like" : "Photos"}</p>
           <ul className="mt-2 grid grid-cols-3 gap-2">
             {b.photoUrls.map((u, i) => (
               <li key={u}>
@@ -223,16 +260,19 @@ export function PaymentList({ payments }: { payments: BookingPayment[] }) {
                 <span className="sr-only">(opens full size in a new tab)</span>
               </a>
             ) : (
-              <span className="flex h-24 w-20 shrink-0 items-center justify-center rounded-md bg-[var(--glass)] text-center text-xs">No preview</span>
+              <span className="flex h-24 w-20 shrink-0 items-center justify-center rounded-md bg-[var(--glass)] text-center text-xs">{p.method === "cash" ? "Cash" : "No preview"}</span>
             )}
             <div className="min-w-0 text-sm [overflow-wrap:anywhere]">
               <p className="text-base font-semibold">
                 {formatPeso(p.amount)} · {p.kind === "down_payment" ? "Down payment" : "Balance"}
               </p>
               <p>
-                {paymentMethodLabel(p.method)}, ref. {p.referenceNo}
+                {paymentMethodLabel(p.method)}
+                {p.referenceNo ? `, ref. ${p.referenceNo}` : ""}
               </p>
-              <p>Sent {formatDateTime(p.createdAt)}</p>
+              <p>
+                {p.method === "cash" ? "Received" : "Sent"} {formatDateTime(p.createdAt)}
+              </p>
               <p className={`mt-1 font-medium ${p.status === "rejected" ? "text-[var(--danger)]" : p.status === "approved" ? "text-[var(--teal)]" : ""}`}>
                 {PAY_STATUS[p.status]}
                 {p.reviewNotes ? `: ${p.reviewNotes}` : ""}
@@ -270,6 +310,13 @@ export function PolicyFacts({ policies }: { policies: Policies }) {
     ["Open", `${formatWorkingDays(policies.workingDays)}, ${fmtTime(policies.opensAt)} to ${fmtTime(policies.closesAt)}`],
     ["Down payment", policies.downPaymentPercent > 0 ? `${policies.downPaymentPercent}% of the quotation before the job` : "None, pay after the job"],
   ];
+  if (policies.transportBaseFee > 0 || policies.transportPerKm > 0) {
+    const parts = [policies.transportBaseFee > 0 ? `${formatPeso(policies.transportBaseFee)} base` : "", policies.transportPerKm > 0 ? `${formatPeso(policies.transportPerKm)} per km` : ""].filter(Boolean);
+    rows.push(["Transport", `${parts.join(" + ")}, confirmed in the quotation`]);
+  }
+  if (policies.overtimeAmount !== null && policies.overtimeUnit) {
+    rows.push(["Overtime", policies.overtimeUnit === "hour" ? `${formatPeso(policies.overtimeAmount)} per hour` : `${formatPeso(policies.overtimeAmount)} (fixed)`]);
+  }
   if (policies.overtimePolicy) rows.push(["Longer jobs", policies.overtimePolicy]);
   if (policies.reschedulePolicy) rows.push(["Rescheduling", policies.reschedulePolicy]);
   if (policies.cancellationPolicy) rows.push(["Cancelling", policies.cancellationPolicy]);

@@ -9,6 +9,7 @@ import { manilaToday } from "@/lib/bookings/status";
 import { formatDuration, formatPeso } from "@/lib/business/format";
 import { loadCustomerHome } from "@/lib/customer/home";
 import { requireCustomer } from "@/lib/customer/session";
+import { bookingStyleOf } from "@/lib/trades";
 
 export const metadata = { title: "Book a service | eServiceMo" };
 
@@ -18,10 +19,15 @@ async function BookPage({ params }: { params: Promise<{ serviceId: string }> }) 
   const [found, home] = await Promise.all([loadServiceForBooking(serviceId), loadCustomerHome(user.id, { includePartners: false })]);
   if (!found) notFound();
   if (home?.verification.status !== "approved") redirect("/profile");
+  // a business couldn't reach their number: fix it first
+  if (home.profile.phoneStatus === "wrong") redirect("/profile#details");
   const { service, business } = found;
+  // beauty and catering book from their own menu page
+  const style = bookingStyleOf(business.tradeSlug);
+  if (style === "menu" || style === "event") redirect(`/businesses/${business.id}/book`);
 
   return (
-    <CustomerShell name={user.fullName} email={user.email} barangay={home.profile.barangay}>
+    <CustomerShell name={user.fullName} email={user.email} barangay={home.profile.barangay} town={home.profile.municipality}>
       <Link href={`/businesses/${business.id}`} className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[var(--teal)]">
         Back to {business.name}
       </Link>
@@ -41,7 +47,13 @@ async function BookPage({ params }: { params: Promise<{ serviceId: string }> }) 
           tradeSlug={business.tradeSlug}
           policies={business.policies}
           today={manilaToday()}
-          defaults={{ barangay: home.profile.barangay ?? "", addressLine: home.profile.addressLine ?? "" }}
+          defaults={{
+            barangay: home.profile.barangay ?? "",
+            addressLine: home.profile.addressLine ?? "",
+            municipality: home.profile.municipality ?? "",
+            province: home.profile.province ?? "",
+            pin: home.profile.pin,
+          }}
         />
         <div className="lg:order-first lg:col-start-2 lg:row-start-1">
           <Card title={`${business.name} policies`} id="biz-policies">

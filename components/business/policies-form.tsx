@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FieldError, inputClass, primaryButton, sendJson } from "@/components/ui";
 import { DAY_NAMES, type Policies } from "@/lib/bookings/policies";
+import { formatPeso } from "@/lib/business/format";
+import type { BookingStyle } from "@/lib/trades";
 
 type Values = {
   downPaymentPercent: string;
@@ -15,7 +17,15 @@ type Values = {
   reschedulePolicy: string;
   cancellationPolicy: string;
   otherPolicy: string;
+  transportBaseFee: string;
+  transportPerKm: string;
+  overtimeAmount: string;
+  overtimeUnit: "" | "hour" | "fixed";
+  maxPersons: string;
 };
+
+const money = (n: number | null) => (n === null ? "" : String(n));
+const onlyMoney = (t: string) => t.replace(/[^\d.]/g, "").slice(0, 10);
 
 const TEXTS: { key: keyof Values; label: string; hint: string; max: number }[] = [
   {
@@ -39,10 +49,10 @@ const TEXTS: { key: keyof Values; label: string; hint: string; max: number }[] =
   { key: "otherPolicy", label: "Other rules", hint: "Anything else customers should know before booking.", max: 500 },
 ];
 
-// Mon..Sun order for the checkboxes (values stay 0 = Sunday ... 6 = Saturday).
+// Mon..Sun order for the checkboxes (values stay 0 = Sunday ... 6 = Saturday)
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
-export function PoliciesForm({ initial }: { initial: Policies }) {
+export function PoliciesForm({ initial, style }: { initial: Policies; style: BookingStyle }) {
   const router = useRouter();
   const [v, setV] = useState<Values>({
     downPaymentPercent: String(initial.downPaymentPercent),
@@ -54,6 +64,11 @@ export function PoliciesForm({ initial }: { initial: Policies }) {
     reschedulePolicy: initial.reschedulePolicy ?? "",
     cancellationPolicy: initial.cancellationPolicy ?? "",
     otherPolicy: initial.otherPolicy ?? "",
+    transportBaseFee: initial.transportBaseFee ? String(initial.transportBaseFee) : "",
+    transportPerKm: initial.transportPerKm ? String(initial.transportPerKm) : "",
+    overtimeAmount: money(initial.overtimeAmount),
+    overtimeUnit: initial.overtimeUnit ?? "",
+    maxPersons: String(initial.maxPersons),
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -77,6 +92,7 @@ export function PoliciesForm({ initial }: { initial: Policies }) {
     const { json } = await sendJson("PUT", "/api/business/policies", {
       ...v,
       downPaymentPercent: v.downPaymentPercent.trim() === "" ? "" : Number(v.downPaymentPercent),
+      maxPersons: v.maxPersons.trim() === "" ? "" : Number(v.maxPersons),
     });
     setBusy(false);
     if (json?.ok) {
@@ -90,6 +106,9 @@ export function PoliciesForm({ initial }: { initial: Policies }) {
   }
 
   const pct = Number(v.downPaymentPercent);
+  // for the example under the transport fields
+  const base = Number(v.transportBaseFee) || 0;
+  const perKm = Number(v.transportPerKm) || 0;
   const err = (k: string) => (errors[k] ? `${k}-error` : undefined);
 
   return (
@@ -175,6 +194,79 @@ export function PoliciesForm({ initial }: { initial: Policies }) {
             <FieldError id="closesAt-error" text={errors.closesAt} />
           </div>
         </div>
+      </fieldset>
+
+      <fieldset className="rounded-xl border border-[var(--rule)] bg-white p-5">
+        <legend className="px-1 text-lg font-bold tracking-tight">Transport and overtime</legend>
+        <p className="text-sm">
+          Transport fee = base fee + distance x rate per km. The distance is a straight line from your map pin to the customer&apos;s pin, so it&apos;s only an estimate. You confirm the fee in each quotation. Leave both blank to type the fee yourself.
+        </p>
+        <div className="mt-3 grid max-w-md grid-cols-2 gap-4">
+          <div>
+            <label htmlFor="transportBaseFee" className="text-sm font-medium">
+              Base fee (₱)
+            </label>
+            <input id="transportBaseFee" inputMode="decimal" value={v.transportBaseFee} onChange={(e) => set("transportBaseFee", onlyMoney(e.target.value))} placeholder="0" aria-invalid={errors.transportBaseFee ? true : undefined} aria-describedby={err("transportBaseFee")} className={inputClass} />
+            <FieldError id="transportBaseFee-error" text={errors.transportBaseFee} />
+          </div>
+          <div>
+            <label htmlFor="transportPerKm" className="text-sm font-medium">
+              Rate per km (₱)
+            </label>
+            <input id="transportPerKm" inputMode="decimal" value={v.transportPerKm} onChange={(e) => set("transportPerKm", onlyMoney(e.target.value))} placeholder="0" aria-invalid={errors.transportPerKm ? true : undefined} aria-describedby={err("transportPerKm")} className={inputClass} />
+            <FieldError id="transportPerKm-error" text={errors.transportPerKm} />
+          </div>
+        </div>
+        {base > 0 || perKm > 0 ? (
+          <p className="mt-2 text-sm" aria-live="polite">
+            Example: a customer 5 km away pays about {formatPeso(base + 5 * perKm)} for transport.
+          </p>
+        ) : null}
+
+        <div className="mt-5 grid max-w-md gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="overtimeAmount" className="text-sm font-medium">
+              Overtime charge (₱) <span className="font-normal">(optional)</span>
+            </label>
+            <input id="overtimeAmount" inputMode="decimal" value={v.overtimeAmount} onChange={(e) => set("overtimeAmount", onlyMoney(e.target.value))} aria-invalid={errors.overtimeAmount ? true : undefined} aria-describedby={err("overtimeAmount")} className={inputClass} />
+            <FieldError id="overtimeAmount-error" text={errors.overtimeAmount} />
+          </div>
+          <fieldset aria-describedby={err("overtimeUnit")}>
+            <legend className="text-sm font-medium">Charged</legend>
+            <div className="mt-1 flex gap-2">
+              {(
+                [
+                  ["hour", "Per hour"],
+                  ["fixed", "One fixed amount"],
+                ] as const
+              ).map(([value, text]) => (
+                <label
+                  key={value}
+                  className={`flex min-h-11 flex-1 cursor-pointer items-center justify-center rounded-md border px-3 text-center text-sm font-medium has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--teal)] ${
+                    v.overtimeUnit === value ? "border-[var(--ink)] bg-[var(--ink)] text-white" : "border-[var(--rule)] bg-white"
+                  }`}
+                >
+                  <input type="radio" name="overtimeUnit" value={value} checked={v.overtimeUnit === value} onChange={() => set("overtimeUnit", value)} className="sr-only" />
+                  {text}
+                </label>
+              ))}
+            </div>
+            <FieldError id="overtimeUnit-error" text={errors.overtimeUnit} />
+          </fieldset>
+        </div>
+
+        {style === "menu" ? (
+          <div className="mt-5 max-w-xs">
+            <label htmlFor="maxPersons" className="text-sm font-medium">
+              Most persons in one booking
+            </label>
+            <input id="maxPersons" inputMode="numeric" value={v.maxPersons} onChange={(e) => set("maxPersons", e.target.value.replace(/\D/g, "").slice(0, 2))} aria-invalid={errors.maxPersons ? true : undefined} aria-describedby={["maxPersons-hint", err("maxPersons")].filter(Boolean).join(" ")} className={inputClass} />
+            <p id="maxPersons-hint" className="mt-1 text-sm">
+              For group bookings, like a mother and daughter. 1 to 10.
+            </p>
+            <FieldError id="maxPersons-error" text={errors.maxPersons} />
+          </div>
+        ) : null}
       </fieldset>
 
       <fieldset className="rounded-xl border border-[var(--rule)] bg-white p-5">

@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { CateringQuoteForm } from "@/components/business/catering-quote-form";
 import { FieldError, dangerButton, inputClass, primaryButton, secondaryButton, sendJson } from "@/components/ui";
 import { formatPeso } from "@/lib/business/format";
 import { formatDateTime, type BookingStatus } from "@/lib/bookings/status";
@@ -14,10 +15,16 @@ type Props = {
   surveyDone: boolean;
   downPaymentPercent: number;
   existingQuote: { items: { label: string; amount: number }[]; durationMinutes: number | null; note: string | null } | null;
+  // menu bookings: lines filled in from what the customer picked, plus transport
+  suggestedQuote: { items: { label: string; amount: number | null }[]; durationMinutes: number } | null;
   pendingPayment: { id: string; amount: number; referenceNo: string } | null;
   today: string;
   opensAt: string;
   closesAt: string;
+  // catering uses its own quotation form (components/business/catering-quote-form.tsx)
+  catering?: boolean;
+  // the customer wants a decorator: the owner may visit the venue first
+  decor?: boolean;
 };
 
 type Result = { errors: Record<string, string>; message: string } | null;
@@ -59,7 +66,7 @@ function FormError({ text }: { text: string }) {
 }
 
 // ---------- Site visit ----------
-function SurveyForm({ bookingId, today, opensAt, closesAt, moving }: { bookingId: string; today: string; opensAt: string; closesAt: string; moving: boolean }) {
+function SurveyForm({ bookingId, today, opensAt, closesAt, moving, catering = false }: { bookingId: string; today: string; opensAt: string; closesAt: string; moving: boolean; catering?: boolean }) {
   const { busy, run } = useAction(bookingId);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
@@ -72,7 +79,7 @@ function SurveyForm({ bookingId, today, opensAt, closesAt, moving }: { bookingId
     if (busy) return;
     const r = await run({ action: "survey", date, time, note });
     setErrors(r?.errors ?? {});
-    // A problem with one field is shown next to that field only.
+    // a problem with one field is shown next to that field only
     setFormError(r && Object.keys(r.errors).length === 0 ? r.message : "");
   }
 
@@ -98,7 +105,7 @@ function SurveyForm({ bookingId, today, opensAt, closesAt, moving }: { bookingId
         <label htmlFor="surveyNote" className="text-sm font-medium">
           Note for the customer (optional)
         </label>
-        <input id="surveyNote" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. We will measure the windows; please be home." aria-invalid={errors.surveyNote ? true : undefined} className={inputClass} />
+        <input id="surveyNote" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder={catering ? "e.g. We will measure the venue for the decoration." : "e.g. We will measure the windows; please be home."} aria-invalid={errors.surveyNote ? true : undefined} className={inputClass} />
         <FieldError id="surveyNote-error" text={errors.surveyNote} />
       </div>
       <FormError text={formError} />
@@ -112,12 +119,29 @@ function SurveyForm({ bookingId, today, opensAt, closesAt, moving }: { bookingId
 // ---------- Quotation ----------
 type Line = { label: string; amount: string };
 
-function QuoteForm({ bookingId, downPaymentPercent, existing }: { bookingId: string; downPaymentPercent: number; existing: Props["existingQuote"] }) {
+function QuoteForm({
+  bookingId,
+  downPaymentPercent,
+  existing,
+  suggested = null,
+}: {
+  bookingId: string;
+  downPaymentPercent: number;
+  existing: Props["existingQuote"];
+  suggested?: Props["suggestedQuote"];
+}) {
   const { busy, run } = useAction(bookingId);
+  const toHours = (m: number) => String(Math.round((m / 60) * 100) / 100);
   const [lines, setLines] = useState<Line[]>(
-    existing?.items.length ? existing.items.map((i) => ({ label: i.label, amount: String(i.amount) })) : [{ label: "", amount: "" }]
+    existing?.items.length
+      ? existing.items.map((i) => ({ label: i.label, amount: String(i.amount) }))
+      : suggested?.items.length
+        ? suggested.items.map((i) => ({ label: i.label, amount: i.amount === null ? "" : String(i.amount) }))
+        : [{ label: "", amount: "" }]
   );
-  const [hours, setHours] = useState(existing?.durationMinutes ? String(Math.round((existing.durationMinutes / 60) * 100) / 100) : "");
+  const [hours, setHours] = useState(existing?.durationMinutes ? toHours(existing.durationMinutes) : suggested ? toHours(suggested.durationMinutes) : "");
+  // starts at the policy %, can be changed for this quote only
+  const [dp, setDp] = useState(String(downPaymentPercent));
   const [validDays, setValidDays] = useState("7");
   const [note, setNote] = useState(existing?.note ?? "");
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -127,7 +151,9 @@ function QuoteForm({ bookingId, downPaymentPercent, existing }: { bookingId: str
     const n = Number(l.amount.replace(/[,\s₱]/g, ""));
     return Number.isFinite(n) ? sum + n : sum;
   }, 0);
-  const down = Math.round(total * downPaymentPercent) / 100;
+  const dpNum = Number(dp);
+  const dpOk = dp !== "" && Number.isInteger(dpNum) && dpNum >= 0 && dpNum <= 100;
+  const down = dpOk ? Math.round(total * dpNum) / 100 : 0;
 
   function setLine(i: number, k: keyof Line, val: string) {
     setLines((ls) => ls.map((l, j) => (j === i ? { ...l, [k]: val } : l)));
@@ -138,15 +164,16 @@ function QuoteForm({ bookingId, downPaymentPercent, existing }: { bookingId: str
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
-    const r = await run({ action: "quote", items: lines, durationHours: hours, validDays: Number(validDays), note });
+    const r = await run({ action: "quote", items: lines, durationHours: hours, validDays: Number(validDays), note, downPaymentPercent: dp === "" ? "" : Number(dp) });
     setErrors(r?.errors ?? {});
     setFormError(r?.message ?? "");
   }
 
   return (
     <form onSubmit={submit} noValidate className="space-y-4">
+      {suggested && !existing ? <p className="text-sm">We filled in the services the customer picked and the transport estimate. Check the amounts, then send.</p> : null}
       <fieldset>
-        <legend className="text-sm font-medium">Lines (materials, labor, transport)</legend>
+        <legend className="text-sm font-medium">Lines (services, materials, labor, transport)</legend>
         <ul className="mt-2 space-y-3">
           {lines.map((l, i) => (
             <li key={i} className="grid grid-cols-[minmax(0,1fr)_8rem] gap-2 sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
@@ -185,9 +212,32 @@ function QuoteForm({ bookingId, downPaymentPercent, existing }: { bookingId: str
         <dd className="text-right text-lg font-bold tabular-nums" aria-live="polite">
           {formatPeso(total)}
         </dd>
-        <dt>{downPaymentPercent > 0 ? `Down payment (${downPaymentPercent}%, from your policies)` : "Down payment"}</dt>
-        <dd className="text-right tabular-nums">{downPaymentPercent > 0 ? formatPeso(down) : "None"}</dd>
+        <dt>{dpOk && dpNum > 0 ? `Down payment (${dpNum}%)` : "Down payment"}</dt>
+        <dd className="text-right tabular-nums">{dpOk && dpNum > 0 ? formatPeso(down) : "None, pays after"}</dd>
       </dl>
+
+      <div className="max-w-xs">
+        <label htmlFor="downPaymentPercent" className="text-sm font-medium">
+          Down payment for this quotation (%)
+        </label>
+        <input
+          id="downPaymentPercent"
+          inputMode="numeric"
+          value={dp}
+          onChange={(e) => {
+            setDp(e.target.value.replace(/\D/g, "").slice(0, 3));
+            setErrors((x) => ({ ...x, downPaymentPercent: "" }));
+            setFormError("");
+          }}
+          aria-invalid={errors.downPaymentPercent ? true : undefined}
+          aria-describedby={errors.downPaymentPercent ? "downPaymentPercent-error" : "downPaymentPercent-hint"}
+          className={inputClass}
+        />
+        <p id="downPaymentPercent-hint" className="mt-1 text-sm">
+          Starts at your policy ({downPaymentPercent}%). 0 = the customer pays after the job.
+        </p>
+        <FieldError id="downPaymentPercent-error" text={errors.downPaymentPercent} />
+      </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
@@ -196,15 +246,18 @@ function QuoteForm({ bookingId, downPaymentPercent, existing }: { bookingId: str
           </label>
           <input id="durationHours" inputMode="decimal" value={hours} onChange={(e) => { setHours(e.target.value); setErrors((x) => ({ ...x, durationHours: "" })); setFormError(""); }} placeholder="e.g. 3" aria-invalid={errors.durationHours ? true : undefined} aria-describedby={errors.durationHours ? "durationHours-error" : "durationHours-hint"} className={inputClass} />
           <p id="durationHours-hint" className="mt-1 text-sm">
-            Used later to plan the crew&apos;s schedule.
+            How long the job takes your crew. The customer sees it on the quotation, and it&apos;s used to plan your crew&apos;s schedule.
           </p>
           <FieldError id="durationHours-error" text={errors.durationHours} />
         </div>
         <div>
           <label htmlFor="validDays" className="text-sm font-medium">
-            Valid for (days)
+            Customer must accept within (days)
           </label>
-          <input id="validDays" inputMode="numeric" value={validDays} onChange={(e) => { setValidDays(e.target.value.replace(/\D/g, "").slice(0, 2)); setErrors((x) => ({ ...x, validDays: "" })); }} aria-invalid={errors.validDays ? true : undefined} aria-describedby={errors.validDays ? "validDays-error" : undefined} className={inputClass} />
+          <input id="validDays" inputMode="numeric" value={validDays} onChange={(e) => { setValidDays(e.target.value.replace(/\D/g, "").slice(0, 2)); setErrors((x) => ({ ...x, validDays: "" })); }} aria-invalid={errors.validDays ? true : undefined} aria-describedby={errors.validDays ? "validDays-hint validDays-error" : "validDays-hint"} className={inputClass} />
+          <p id="validDays-hint" className="mt-1 text-sm">
+            1 to 30. The customer sees the last day as &quot;Valid until&quot;. After that they can&apos;t accept it, and you can send a new one.
+          </p>
           <FieldError id="validDays-error" text={errors.validDays} />
         </div>
       </div>
@@ -318,22 +371,29 @@ export function BusinessBookingActions(p: Props) {
     return (
       <div className="space-y-3">
         {visitFirst ? (
-          <Panel title={p.surveyAt ? "Site visit scheduled" : "Schedule the site visit"} tone={p.surveyAt ? "plain" : "action"}>
+          <Panel title={p.catering ? (p.surveyAt ? "Venue visit scheduled" : "Schedule the venue visit") : p.surveyAt ? "Site visit scheduled" : "Schedule the site visit"} tone={p.surveyAt ? "plain" : "action"}>
             <p className="mb-4">
               {p.surveyAt
                 ? `You will visit on ${formatDateTime(p.surveyAt)}. Send the quotation after the visit. You can move the visit below.`
-                : "This service needs a visit to measure or check the job before you can quote."}
+                : p.catering
+                  ? "The customer ordered decoration. Visit the venue to measure it, then send the quotation."
+                  : "This service needs a visit to measure or check the job before you can quote."}
             </p>
-            <SurveyForm bookingId={p.bookingId} today={p.today} opensAt={p.opensAt} closesAt={p.closesAt} moving={!!p.surveyAt} />
+            <SurveyForm bookingId={p.bookingId} today={p.today} opensAt={p.opensAt} closesAt={p.closesAt} moving={!!p.surveyAt} catering={p.catering} />
           </Panel>
         ) : (
           <>
             <Panel title="Send a quotation" tone="action">
-              <QuoteForm bookingId={p.bookingId} downPaymentPercent={p.downPaymentPercent} existing={null} />
+              {p.catering ? (
+                <CateringQuoteForm bookingId={p.bookingId} downPaymentPercent={p.downPaymentPercent} existing={null} suggested={p.suggestedQuote} />
+              ) : (
+                <QuoteForm bookingId={p.bookingId} downPaymentPercent={p.downPaymentPercent} existing={null} suggested={p.suggestedQuote} />
+              )}
             </Panel>
-            {p.status === "requested" ? (
-              <More summary="Need to see the job first? Schedule a visit">
-                <SurveyForm bookingId={p.bookingId} today={p.today} opensAt={p.opensAt} closesAt={p.closesAt} moving={false} />
+            {/* catering only visits the venue when the customer wants decoration */}
+            {(p.catering ? p.decor : p.status === "requested") ? (
+              <More summary={!p.catering ? "Need to see the job first? Schedule a visit" : p.surveyAt ? `Venue visit: ${formatDateTime(p.surveyAt)}. Move it` : "Need to see the venue first? Schedule a visit"}>
+                <SurveyForm bookingId={p.bookingId} today={p.today} opensAt={p.opensAt} closesAt={p.closesAt} moving={!!p.surveyAt} catering={p.catering} />
               </More>
             ) : null}
           </>
@@ -347,28 +407,25 @@ export function BusinessBookingActions(p: Props) {
     return (
       <div className="space-y-3">
         <More summary="Change the quotation">
-          <QuoteForm bookingId={p.bookingId} downPaymentPercent={p.downPaymentPercent} existing={p.existingQuote} />
+          {p.catering ? (
+            <CateringQuoteForm bookingId={p.bookingId} downPaymentPercent={p.downPaymentPercent} existing={p.existingQuote} />
+          ) : (
+            <QuoteForm bookingId={p.bookingId} downPaymentPercent={p.downPaymentPercent} existing={p.existingQuote} />
+          )}
         </More>
         {declineForm}
       </div>
     );
   }
 
-  if (p.status === "down_payment_review" && p.pendingPayment) {
+  if ((p.status === "down_payment_review" || p.status === "balance_review") && p.pendingPayment) {
     return (
-      <Panel title="Check the down payment" tone="action">
+      <Panel title={p.status === "balance_review" ? "Check the balance payment" : "Check the down payment"} tone="action">
         <ConfirmPayment bookingId={p.bookingId} payment={p.pendingPayment} />
       </Panel>
     );
   }
 
-  if (p.status === "ready_to_schedule") {
-    return (
-      <Panel title="Ready to schedule">
-        <p>The customer accepted your quotation{p.downPaymentPercent > 0 ? " and the down payment is confirmed" : ""}. Setting the work date and crew (with the decision support) comes in the next update.</p>
-      </Panel>
-    );
-  }
-
+  // after that, the job panel takes over (components/business/job-panel.tsx)
   return null;
 }

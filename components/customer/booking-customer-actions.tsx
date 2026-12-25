@@ -16,6 +16,8 @@ type Props = {
   quoteExpired: boolean;
   paymentInstructions: string | null;
   lastRejectedNote: string | null;
+  // what is left to pay after the job
+  balance: number;
 };
 
 const CANCELLABLE: BookingStatus[] = ["requested", "survey_scheduled", "quoted", "awaiting_down_payment"];
@@ -111,7 +113,8 @@ function AcceptQuote({ bookingId, total, down }: { bookingId: string; total: num
   );
 }
 
-function PayDownPayment({ bookingId, down, total, instructions, rejectedNote }: { bookingId: string; down: number; total: number; instructions: string | null; rejectedNote: string | null }) {
+// the down payment, or the balance after the job (always the full balance)
+function PayForm({ bookingId, down, total, instructions, rejectedNote, balance = false }: { bookingId: string; down: number; total: number; instructions: string | null; rejectedNote: string | null; balance?: boolean }) {
   const router = useRouter();
   const [method, setMethod] = useState("gcash");
   const [referenceNo, setReferenceNo] = useState("");
@@ -124,7 +127,7 @@ function PayDownPayment({ bookingId, down, total, instructions, rejectedNote }: 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
-    const checked = validatePaymentFields({ method, referenceNo, amount }, down, total);
+    const checked = validatePaymentFields({ method, referenceNo, amount }, down, total, balance);
     const errs = { ...checked.errors };
     if (!receipt) errs.receipt = "Add a photo or screenshot of the receipt.";
     setErrors(errs);
@@ -173,7 +176,7 @@ function PayDownPayment({ bookingId, down, total, instructions, rejectedNote }: 
         ) : (
           " using the payment details the business gives you"
         )}
-        . Then upload the receipt here.
+        . Then upload the receipt here.{balance ? " If you pay in cash, give it to the business and they will record it." : ""}
       </p>
       <div className="grid gap-4 sm:grid-cols-3">
         <div>
@@ -200,7 +203,7 @@ function PayDownPayment({ bookingId, down, total, instructions, rejectedNote }: 
           <label htmlFor="amount" className="text-sm font-medium">
             Amount paid (₱)
           </label>
-          <input id="amount" inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); setErrors((x) => ({ ...x, amount: "" })); }} aria-invalid={errors.amount ? true : undefined} aria-describedby={errors.amount ? "amount-error" : undefined} className={`${inputClass} tabular-nums`} />
+          <input id="amount" inputMode="decimal" readOnly={balance} value={amount} onChange={(e) => { setAmount(e.target.value); setErrors((x) => ({ ...x, amount: "" })); }} aria-invalid={errors.amount ? true : undefined} aria-describedby={errors.amount ? "amount-error" : undefined} className={`${inputClass} tabular-nums`} />
           <FieldError id="amount-error" text={errors.amount} />
         </div>
       </div>
@@ -256,10 +259,18 @@ export function CustomerBookingActions(p: Props) {
     return (
       <div className="space-y-3">
         <Panel title="Pay the down payment">
-          <PayDownPayment bookingId={p.bookingId} down={p.downPaymentAmount} total={p.quoteTotal} instructions={p.paymentInstructions} rejectedNote={p.lastRejectedNote} />
+          <PayForm bookingId={p.bookingId} down={p.downPaymentAmount} total={p.quoteTotal} instructions={p.paymentInstructions} rejectedNote={p.lastRejectedNote} />
         </Panel>
         {cancel}
       </div>
+    );
+  }
+
+  if (p.status === "balance_due" && p.balance > 0) {
+    return (
+      <Panel title="Pay the balance">
+        <PayForm bookingId={p.bookingId} down={p.balance} total={p.balance} instructions={p.paymentInstructions} rejectedNote={p.lastRejectedNote} balance />
+      </Panel>
     );
   }
 

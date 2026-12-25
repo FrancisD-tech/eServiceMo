@@ -4,6 +4,7 @@ export type NavItem = { href: string; label: string; icon: string };
 export const ICONS = {
   home: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
   calendar: "M4 5h16v15H4zM4 9h16M8 3v4M16 3v4",
+  people: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14a6.5 6.5 0 0 1 3.5 6",
   person: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0",
   list: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
   check: "M4 12.5l5 5L20 6",
@@ -19,6 +20,8 @@ export const CUSTOMER_NAV: NavItem[] = [
 export const BUSINESS_NAV: NavItem[] = [
   { href: "/dashboard", label: "Overview", icon: ICONS.home },
   { href: "/business/bookings", label: "Bookings", icon: ICONS.calendar },
+  { href: "/business/jobs", label: "Jobs", icon: ICONS.check },
+  { href: "/business/staff", label: "Staff", icon: ICONS.people },
   { href: "/business/services", label: "Services", icon: ICONS.list },
   { href: "/business/policies", label: "Policies", icon: ICONS.rules },
 ];

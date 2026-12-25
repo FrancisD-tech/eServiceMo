@@ -1,13 +1,14 @@
-// Pure input checks. No network, no database: easy to test.
-import { resolveBarangay } from "@/lib/locations";
+// Form checks. No database calls here.
+import { isIpil, resolveBarangay } from "@/lib/locations";
 import { isTradeSlug } from "@/lib/trades";
+import { parsePin, type Pin, type PinArea } from "@/lib/geo";
+import { checkPhMobile } from "@/lib/phone";
 
 export type FieldErrors = Record<string, string>;
 
 export type AccountType = "customer" | "establishment";
 
-// The email is not part of these: it is confirmed first (by code) and then
-// taken from the signed-in session.
+// No email here. The email is confirmed first and comes from the session.
 type CommonRegistration = {
   password: string;
   fullName: string;
@@ -18,6 +19,10 @@ export type CustomerRegistration = CommonRegistration & {
   accountType: "customer";
   barangay: string;
   addressLine: string;
+  municipality: string;
+  province: string;
+  // home pin, optional, can be anywhere
+  pin: Pin | null;
 };
 
 export type EstablishmentRegistration = CommonRegistration & {
@@ -28,6 +33,8 @@ export type EstablishmentRegistration = CommonRegistration & {
   businessAddressLine: string;
   businessPhone: string | null;
   permitNumber: string;
+  // business pin, optional, must be in Ipil
+  businessPin: Pin | null;
 };
 
 export type RegistrationDetails = CustomerRegistration | EstablishmentRegistration;
@@ -46,6 +53,7 @@ export const PASSWORD_MAX = 128;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_RE = /^\+?[0-9]{7,15}$/;
+// Supabase can send 6 to 10 digit codes, depending on the project setting.
 const CODE_RE = /^[0-9]{6,10}$/;
 
 function asRecord(body: unknown): Record<string, unknown> {
@@ -83,7 +91,7 @@ function checkText(
   return value;
 }
 
-// Accepts spaces, dashes and brackets while typing; stores digits (and a leading +).
+// Allow spaces and dashes while typing, save only the digits (and a leading +).
 function checkPhone(
   raw: string,
   errors: FieldErrors,
@@ -100,7 +108,16 @@ function checkPhone(
   return cleaned;
 }
 
-// The barangay must be one of the barangays of Ipil. Returns the official spelling.
+function checkMobile(raw: string, errors: FieldErrors, key: string): string {
+  const r = checkPhMobile(raw);
+  if (!r.ok) {
+    errors[key] = r.error;
+    return "";
+  }
+  return r.value;
+}
+
+// Must be one of the Ipil barangays. Returns the correct spelling.
 function checkBarangay(raw: string, errors: FieldErrors, key: string): string {
   if (!raw.trim()) {
     errors[key] = "Barangay is required.";
@@ -114,12 +131,45 @@ function checkBarangay(raw: string, errors: FieldErrors, key: string): string {
   return official;
 }
 
+// Shown as a checklist under the password box.
+export function passwordRules(raw: string) {
+  return {
+    length: raw.length >= PASSWORD_MIN && raw.length <= PASSWORD_MAX,
+    letterAndNumber: /[A-Za-z]/.test(raw) && /[0-9]/.test(raw),
+  };
+}
+
 function checkPassword(raw: string, errors: FieldErrors): void {
+  const rules = passwordRules(raw);
   if (!raw) errors.password = "Password is required.";
   else if (raw.length < PASSWORD_MIN)
     errors.password = `Password must be at least ${PASSWORD_MIN} characters.`;
   else if (raw.length > PASSWORD_MAX)
     errors.password = `Password must be ${PASSWORD_MAX} characters or fewer.`;
+  else if (!rules.letterAndNumber)
+    errors.password = "Use at least one letter and one number.";
+}
+
+function checkPin(latRaw: unknown, lngRaw: unknown, errors: FieldErrors, key: string, area: PinArea): Pin | null {
+  const pin = parsePin(latRaw, lngRaw, area);
+  if (pin === "invalid") {
+    errors[key] = area === "ipil" ? "Pin a spot inside Ipil, or remove the pin." : "The map pin is not valid. Pin it again or remove it.";
+    return null;
+  }
+  return pin;
+}
+
+// Address that can be anywhere (customers, job sites). Any barangay name is fine.
+// In Ipil, a name we know is saved with the right spelling ("buluan" -> "Bulu-an").
+export function checkAnyAddress(
+  b: Record<string, unknown>,
+  errors: FieldErrors
+): { barangay: string; municipality: string; province: string } {
+  const municipality = checkText(asString(b.municipality), errors, "municipality", "Town or city", 2, 100);
+  const province = checkText(asString(b.province), errors, "province", "Province", 2, 100);
+  let barangay = checkText(asString(b.barangay), errors, "barangay", "Barangay", 2, 100);
+  if (barangay && isIpil(municipality)) barangay = resolveBarangay(barangay) ?? barangay;
+  return { barangay, municipality, province };
 }
 
 export function validateRegistration(body: unknown): Validated<RegistrationDetails> {
@@ -137,10 +187,10 @@ export function validateRegistration(body: unknown): Validated<RegistrationDetai
   const password = asString(b.password);
   checkPassword(password, errors);
   const fullName = checkText(asString(b.fullName), errors, "fullName", "Full name", 2, 100);
-  const phone = checkPhone(asString(b.phone), errors, "phone", true);
+  const phone = checkMobile(asString(b.phone), errors, "phone");
 
   if (accountType === "customer") {
-    const barangay = checkBarangay(asString(b.barangay), errors, "barangay");
+    const { barangay, municipality, province } = checkAnyAddress(b, errors);
     const addressLine = checkText(
       asString(b.addressLine),
       errors,
@@ -149,10 +199,11 @@ export function validateRegistration(body: unknown): Validated<RegistrationDetai
       3,
       200
     );
+    const pin = checkPin(b.latitude, b.longitude, errors, "pin", "anywhere");
     if (Object.keys(errors).length > 0) return { ok: false, errors };
     return {
       ok: true,
-      value: { accountType, password, fullName, phone, barangay, addressLine },
+      value: { accountType, password, fullName, phone, barangay, addressLine, municipality, province, pin },
     };
   }
 
@@ -186,6 +237,7 @@ export function validateRegistration(body: unknown): Validated<RegistrationDetai
     2,
     60
   );
+  const businessPin = checkPin(b.businessLatitude, b.businessLongitude, errors, "businessPin", "ipil");
 
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
@@ -201,6 +253,7 @@ export function validateRegistration(body: unknown): Validated<RegistrationDetai
       businessAddressLine,
       businessPhone: businessPhone || null,
       permitNumber,
+      businessPin,
     },
   };
 }
@@ -226,7 +279,7 @@ export function validateVerifyCode(
   const email = checkEmail(asString(b.email), errors);
   const code = asString(b.code).replace(/\s/g, "");
   if (!code) errors.code = "Enter the 6-digit code from your email.";
-    else if (!CODE_RE.test(code)) errors.code = "Enter the code from your email, numbers only.";
+  else if (!CODE_RE.test(code)) errors.code = "The code is 6 digits, numbers only.";
 
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return { ok: true, value: { email, code } };
@@ -256,7 +309,7 @@ export function validateEmailOnly(body: unknown): Validated<{ email: string }> {
   return { ok: true, value: { email } };
 }
 
-// Only allow redirects back to our own site (prevents open-redirect abuse).
+// Only redirect to pages on our own site.
 export function safeNextPath(raw: string | null, origin: string): string {
   try {
     const url = new URL(raw ?? "/", origin);

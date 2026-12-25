@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { BrandShell, headerLinkClass } from "@/components/brand-shell";
@@ -8,26 +9,24 @@ import { getCurrentUser } from "@/lib/auth/service";
 
 export const metadata = { title: "Log in | eServiceMo" };
 
-// Reads the login cookie, so it sits inside <Suspense> (needed when
-// cacheComponents is on).
-//  - already registered and signed in: go to the dashboard
-//  - signed in but never finished registering: go back to the register form
+// Reads the session, so it has to be inside <Suspense>.
+// Signed in and registered: go to the dashboard.
+// Signed in but not done registering: back to the register form.
 async function LoginContent() {
-    await connection();
+  await connection();
   const user = await getCurrentUser();
   if (user?.registrationCompleted) redirect("/dashboard");
   if (user) redirect("/register");
-  return <LoginForm />;
+  // set right after sign up, so the email is already filled in
+  const signupEmail = (await cookies()).get("signup_email")?.value ?? "";
+  return <LoginForm defaultEmail={signupEmail.slice(0, 254)} />;
 }
 
 export default function LoginPage() {
   return (
     <BrandShell
       nav={
-        <Link
-          href="/register"
-            className={headerLinkClass}
-        >
+        <Link href="/register" className={headerLinkClass}>
           Create account
         </Link>
       }

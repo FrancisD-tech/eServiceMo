@@ -1,0 +1,2 @@
+// Why a job is late or moved (from the interviews). Used by the owner's forms.
+export const DELAY_REASONS = ["Weather", "Materials or supplies", "Transport", "Absent staff", "Equipment", "Customer asked", "Other"];

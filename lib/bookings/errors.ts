@@ -1,7 +1,5 @@
 import { failure } from "@/lib/http";
 
-// The database functions stop with short codes (see migration 008). This turns
-// them into answers people can act on.
 const KNOWN: Record<string, { status: number; message: string; field?: string }> = {
   not_allowed: { status: 403, message: "Your account can't do this." },
   not_found: { status: 404, message: "That booking was not found." },
@@ -26,6 +24,33 @@ const KNOWN: Record<string, { status: number; message: string; field?: string }>
   bad_receipt_path: { status: 400, message: "The receipt could not be saved. Please try again." },
   reference_used: { status: 409, message: "This reference number was already used for another payment.", field: "referenceNo" },
   bad_decision: { status: 400, message: "Choose confirm or reject." },
+  address_required: { status: 400, message: "Enter the town or city and the province.", field: "municipality" },
+  pin_invalid: { status: 400, message: "The map pin is not valid. Pin it again or remove it.", field: "pin" },
+  bad_persons: { status: 400, message: "Check the persons in this booking.", field: "persons" },
+  too_many_persons: { status: 400, message: "Too many persons for one booking with this business.", field: "persons" },
+  bad_down_payment: { status: 400, message: "Enter a down payment from 0 to 100%.", field: "downPaymentPercent" },
+  bad_guests: { status: 400, message: "Enter how many guests, from 1 to 100.", field: "guests" },
+  below_min_guests: { status: 400, message: "That package needs more guests. Add guests or choose another package.", field: "guests" },
+  no_food: { status: 400, message: "Choose a package or at least one dish.", field: "food" },
+  wrong_trade: { status: 400, message: "This business doesn't take catering bookings." },
+  crew_answer: { status: 400, message: "Choose yes or no for the serving crew.", field: "wantsCrew" },
+  decor_answer: { status: 400, message: "Choose yes or no for the decoration.", field: "wantsDecor" },
+  bad_schedule: { status: 400, message: "Choose a future date and time, up to 180 days ahead.", field: "date" },
+  schedule_reason: { status: 400, message: "Tell the customer why the date is different.", field: "note" },
+  same_schedule: { status: 400, message: "That is already the schedule.", field: "date" },
+  note_too_long: { status: 400, message: "Keep it to 300 characters or fewer.", field: "note" },
+  offer_changed: { status: 409, message: "The business changed this date. Refresh the page." },
+  offer_passed: { status: 409, message: "That date has already passed. Ask the business for a new one." },
+  offer_waiting: { status: 409, message: "The customer has not answered the new date yet." },
+  bad_step: { status: 400, message: "That step could not be saved. Refresh the page." },
+  bad_charge: { status: 400, message: "Enter what it is for and an amount above 0.", field: "amount" },
+  too_many_charges: { status: 400, message: "Up to 20 extra charges per booking." },
+  charge_answered: { status: 409, message: "This charge was already answered or removed. Refresh the page." },
+  charges_waiting: { status: 409, message: "The customer has not answered an extra charge yet. Wait for it or remove it." },
+  bad_crew: { status: 409, message: "Someone in this crew is no longer on your staff. Refresh the page." },
+  bad_balance: { status: 400, message: "Pay the full balance.", field: "amount" },
+  phone_wrong: { status: 409, message: "A business couldn't reach your mobile number. Update it in Profile, then book again." },
+  phone_changed: { status: 409, message: "The customer changed their number. Refresh the page and call the new one." },
 };
 
 export function rpcFailure(error: { message?: string; code?: string } | null, logTag: string) {
@@ -36,7 +61,7 @@ export function rpcFailure(error: { message?: string; code?: string } | null, lo
   }
   console.error(`[${logTag}]`, error?.code, error?.message);
   if (error?.code === "PGRST202" || error?.code === "42883" || error?.code === "42P01") {
-    return failure(500, "missing_migration", "The server is missing an update (migration 008). Please tell the administrator.");
+    return failure(500, "missing_migration", "The server is missing an update (migrations 008 to 016). Please tell the administrator.");
   }
   if (error?.code === "23514") return failure(400, "validation_failed", "Some details are too long or too short. Check the form.");
   return failure(500, "server_error", "Something went wrong. Please try again.");

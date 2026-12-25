@@ -22,19 +22,26 @@ const buttonClass =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--teal)] " +
   "disabled:cursor-not-allowed disabled:opacity-50";
 
-// Only allow going back to a page on this site (blocks "//evil.com" and "https://...").
+// only go back to a page on this site (blocks "//evil.com" and "https://...")
 function safeNext(raw: string | null): string {
   if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) return "/dashboard";
   if (raw.startsWith("/login") || raw.startsWith("/register")) return "/dashboard";
   return raw;
 }
 
-export function LoginForm() {
+// defaultEmail: the email they just signed up with, if any
+export function LoginForm({ defaultEmail = "" }: { defaultEmail?: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const next = safeNext(searchParams.get("next"));
+  const banner =
+    searchParams.get("created") === "1"
+      ? { bold: "Account created successfully!", rest: "Please log in." }
+      : searchParams.get("reset") === "1"
+        ? { bold: "Password changed successfully!", rest: "Please log in to your account." }
+        : null;
 
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(defaultEmail);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
@@ -59,7 +66,7 @@ export function LoginForm() {
       } catch {}
 
       if (res.ok && json?.ok) {
-        // Signed in but never finished the register form: send them back to finish it.
+        // signed in but never finished the register form: send them back to it
         router.push(json.user?.registrationCompleted === false ? "/register" : next);
         router.refresh();
         return;
@@ -77,6 +84,16 @@ export function LoginForm() {
 
   return (
     <form onSubmit={submit} className="mt-6 space-y-5" noValidate>
+        {banner && !formError ? (
+        <div role="status" className="flex items-start gap-3 rounded-lg border border-[var(--teal)] bg-white p-4">
+          <svg aria-hidden="true" viewBox="0 0 20 20" className="mt-0.5 h-5 w-5 shrink-0 text-[var(--teal)]" fill="none" stroke="currentColor" strokeWidth="2.2">
+            <path d="M4 10.5l4 4 8-9" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <p>
+            <strong>{banner.bold}</strong> {banner.rest}
+          </p>
+        </div>
+      ) : null}
       <div>
         <label htmlFor="email" className="text-sm font-medium">
           Email
@@ -100,7 +117,7 @@ export function LoginForm() {
         ) : null}
       </div>
 
-           <div>
+            <div>
         <label htmlFor="password" className="text-sm font-medium">
           Password
         </label>
@@ -130,7 +147,8 @@ export function LoginForm() {
             {errors.password}
           </p>
         ) : null}
-        <div className="mt-2 text-right">
+        {/* under the box, on the right */}
+        <div className="mt-2 flex justify-end">
           <Link
             href="/forgot-password"
             className="rounded-md text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[var(--teal)]"

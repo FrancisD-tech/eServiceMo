@@ -3,9 +3,6 @@ import { ownerOrError } from "@/lib/business/api-auth";
 import { createClient } from "@/lib/supabase/server";
 import { validatePolicies } from "@/lib/bookings/validation";
 
-// PUT /api/business/policies
-// The owner saves the business's own rules: down payment, working days and
-// hours, and the overtime, rescheduling and cancellation policies.
 export async function PUT(request: Request) {
   const auth = await ownerOrError();
   if (!auth.ok) return auth.response;
@@ -29,6 +26,11 @@ export async function PUT(request: Request) {
       reschedule_policy: p.reschedulePolicy,
       cancellation_policy: p.cancellationPolicy,
       other_policy: p.otherPolicy,
+      transport_base_fee: p.transportBaseFee,
+      transport_per_km: p.transportPerKm,
+      overtime_amount: p.overtimeAmount,
+      overtime_unit: p.overtimeUnit,
+      max_persons: p.maxPersons,
       updated_at: new Date().toISOString(),
     })
     .eq("establishment_id", auth.user.establishmentId)
@@ -38,7 +40,7 @@ export async function PUT(request: Request) {
     return failure(500, "save_failed", "Your policies could not be saved. Please try again.");
   }
   if (!data || data.length === 0) {
-    return failure(500, "missing_migration", "The server is missing an update (migration 008). Please tell the administrator.");
+    return failure(500, "missing_migration", "The server is missing an update (migrations 008 and 011). Please tell the administrator.");
   }
   return success({ message: "Policies saved." });
 }

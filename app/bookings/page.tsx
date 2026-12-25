@@ -54,7 +54,7 @@ async function Bookings() {
           {past.length ? (
             <section aria-labelledby="past-h">
               <h2 id="past-h" className="text-xl font-bold tracking-tight">
-                Declined or cancelled
+                Past bookings
               </h2>
               <ul className="mt-3 grid gap-3 lg:grid-cols-2">
                 {past.map((b) => (

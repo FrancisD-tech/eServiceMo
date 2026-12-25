@@ -1,37 +1,63 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { AutocompleteInput, type Suggestion } from "@/components/autocomplete-input";
-import { formatBarangayLabel, resolveBarangay, searchBarangays } from "@/lib/locations";
+import { useEffect, useRef, useState } from "react";
+import { AddressFields } from "@/components/address-fields";
+import { LocationPicker } from "@/components/location-picker";
+import { PasswordInput } from "@/components/password-input";
+import { formatPin, type Pin } from "@/lib/geo";
+import { passwordRules, validateRegistration } from "@/lib/auth/validation";
+import { BARANGAYS, formatAddress, formatBarangayLabel } from "@/lib/locations";
 import { TRADES } from "@/lib/trades";
+import { PH_MOBILE_HINT, formatPhMobile, normalizePhMobile } from "@/lib/phone";
+
+// Sign up in 4 steps:
+// 1 confirm email, 2 details, 3 location, 4 password and review.
 
 type AccountType = "customer" | "establishment";
 type Values = Record<string, string>;
 type Errors = Record<string, string>;
-type EmailState = "idle" | "sending" | "sent" | "verifying" | "verified";
+type EmailState = "idle" | "sending" | "sent" | "verifying";
+type Step = 1 | 2 | 3 | 4;
 
 const RESEND_SECONDS = 60;
+const STEP_NAMES: Record<Step, string> = { 1: "Email", 2: "Details", 3: "Location", 4: "Password" };
+
+// Fields on each step, so an error can send the person back to the right step.
+const STEP_FIELDS: Record<AccountType, Record<2 | 3 | 4, string[]>> = {
+  customer: {
+    2: ["fullName", "phone"],
+    3: ["addressLine", "barangay", "municipality", "province", "pin"],
+    4: ["password", "confirmPassword"],
+  },
+  establishment: {
+    2: ["fullName", "phone", "businessName", "businessTrade", "businessPhone", "permitNumber"],
+    3: ["businessBarangay", "businessAddressLine", "businessPin"],
+    4: ["password", "confirmPassword"],
+  },
+};
 
 const inputClass =
-  "mt-1 block w-full rounded-md border border-[var(--rule)] bg-white px-3 py-2.5 text-base " +
+  "mt-1 block min-h-11 w-full rounded-md border border-[var(--rule)] bg-white px-3 py-2.5 text-base " +
   "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--teal)] " +
   "aria-[invalid=true]:border-[var(--danger)] read-only:bg-[var(--glass)]";
 
 const buttonClass =
-  "rounded-md bg-[var(--ink)] px-5 py-3 text-base font-medium text-white hover:bg-[#1b4552] " +
+  "inline-flex min-h-11 items-center justify-center rounded-md bg-[var(--ink)] px-5 py-3 text-base font-medium text-white hover:bg-[#1b4552] " +
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--teal)] " +
   "disabled:cursor-not-allowed disabled:opacity-50";
 
+const secondaryClass =
+  "inline-flex min-h-11 items-center justify-center rounded-md border border-[var(--ink)] bg-white px-5 py-3 text-base font-medium " +
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--teal)]";
+
 const linkButtonClass =
-  "rounded-md text-sm font-medium underline underline-offset-4 " +
+  "min-h-11 rounded-md text-sm font-medium underline underline-offset-4 " +
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--teal)] " +
   "disabled:no-underline disabled:opacity-60";
 
 type ApiResponse = {
   ok?: boolean;
-  enabled?: boolean;
-  suggestions?: Suggestion[];
   user?: { registrationCompleted?: boolean };
   error?: { code?: string; message?: string; fields?: Record<string, string> };
 };
@@ -49,6 +75,14 @@ async function postJson(path: string, body?: unknown) {
   return { status: res.status, json };
 }
 
+function FieldError({ id, text }: { id: string; text?: string }) {
+  return text ? (
+    <p id={id} className="mt-1 text-sm font-medium text-[var(--danger)]">
+      {text}
+    </p>
+  ) : null;
+}
+
 function Field(props: {
   name: string;
   label: string;
@@ -60,12 +94,11 @@ function Field(props: {
   hint?: string;
   optional?: boolean;
   inputMode?: "tel" | "email" | "text";
+  placeholder?: string;
 }) {
   const { name, label, values, errors, onChange } = props;
   const error = errors[name];
-  const hintId = `${name}-hint`;
-  const errorId = `${name}-error`;
-  const describedBy = [props.hint ? hintId : "", error ? errorId : ""].filter(Boolean).join(" ");
+  const describedBy = [props.hint ? `${name}-hint` : "", error ? `${name}-error` : ""].filter(Boolean).join(" ");
   return (
     <div>
       <label htmlFor={name} className="text-sm font-medium">
@@ -80,52 +113,73 @@ function Field(props: {
         onChange={(e) => onChange(name, e.target.value)}
         autoComplete={props.autoComplete}
         inputMode={props.inputMode}
+        placeholder={props.placeholder}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy || undefined}
         className={inputClass}
       />
       {props.hint ? (
-        <p id={hintId} className="mt-1 text-sm">
+        <p id={`${name}-hint`} className="mt-1 text-sm">
           {props.hint}
         </p>
       ) : null}
-      {error ? (
-        <p id={errorId} className="mt-1 text-sm font-medium text-[var(--danger)]">
-          {error}
-        </p>
-      ) : null}
+      <FieldError id={`${name}-error`} text={error} />
     </div>
   );
 }
 
-const placesCredit = (
-  <>
-    Powered by{" "}
-    <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer" className="underline">
-      Geoapify
-    </a>{" "}
-    ·{" "}
-    <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline">
-      © OpenStreetMap contributors
-    </a>
-  </>
-);
+function Progress({ step }: { step: Step }) {
+  return (
+    <div className="mt-6">
+      <p className="text-sm font-medium">
+        Step {step} of 4: {STEP_NAMES[step]}
+      </p>
+      <ol aria-hidden="true" className="mt-2 grid grid-cols-4 gap-2">
+        {([1, 2, 3, 4] as Step[]).map((s) => (
+          <li key={s}>
+            <span className={`block h-1.5 rounded-full ${s <= step ? "bg-[var(--teal)]" : "bg-[var(--rule)]"}`} />
+            <span className={`mt-1 block text-xs ${s === step ? "font-semibold" : ""}`}>{STEP_NAMES[s]}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function Check({ ok, text }: { ok: boolean; text: string }) {
+  return (
+    <li className={`flex items-center gap-2 ${ok ? "text-[var(--teal)]" : ""}`}>
+      <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.2">
+        {ok ? <path d="M4 10.5l4 4 8-9" strokeLinecap="round" strokeLinejoin="round" /> : <circle cx="10" cy="10" r="6" />}
+      </svg>
+      <span>
+        {text}
+        <span className="sr-only">{ok ? " (done)" : " (not yet)"}</span>
+      </span>
+    </li>
+  );
+}
 
 export function RegisterForm({ initialVerifiedEmail = null }: { initialVerifiedEmail?: string | null }) {
   const router = useRouter();
+  const [step, setStep] = useState<Step>(initialVerifiedEmail ? 2 : 1);
   const [accountType, setAccountType] = useState<AccountType>("customer");
   const [values, setValues] = useState<Values>(initialVerifiedEmail ? { email: initialVerifiedEmail } : {});
+  const [pins, setPins] = useState<{ pin: Pin | null; businessPin: Pin | null }>({ pin: null, businessPin: null });
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [created, setCreated] = useState(false);
 
-  const [emailState, setEmailState] = useState<EmailState>(initialVerifiedEmail ? "verified" : "idle");
+  const [emailState, setEmailState] = useState<EmailState>("idle");
   const [code, setCode] = useState("");
   const [emailError, setEmailError] = useState("");
   const [codeError, setCodeError] = useState("");
   const [notice, setNotice] = useState("");
+  const [confirmedBanner, setConfirmedBanner] = useState(!!initialVerifiedEmail);
   const [cooldown, setCooldown] = useState(0);
-  const [placesEnabled, setPlacesEnabled] = useState(true);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const firstRender = useRef(true);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -133,8 +187,17 @@ export function RegisterForm({ initialVerifiedEmail = null }: { initialVerifiedE
     return () => clearTimeout(t);
   }, [cooldown]);
 
+  // account made: show the message for a bit, then go to login
+  useEffect(() => {
+    if (!created) return;
+    const t = setTimeout(() => router.replace("/login?created=1"), 3000);
+    return () => clearTimeout(t);
+  }, [created, router]);
+
+  // when the step changes, move focus to its heading
   function setValue(name: string, value: string) {
     setValues((v) => ({ ...v, [name]: value }));
+    setFormError("");
     setErrors((e) => {
       if (!e[name]) return e;
       const next = { ...e };
@@ -145,57 +208,48 @@ export function RegisterForm({ initialVerifiedEmail = null }: { initialVerifiedE
 
   const fieldProps = { values, errors, onChange: setValue };
   const email = (values.email ?? "").trim();
+  const isBusiness = accountType === "establishment";
 
-  // ---------- Email confirmation ----------
+  // step 1: email
   async function sendCode() {
-    if (emailState === "sending" || cooldown > 0 && emailState === "sent") return;
+    if (emailState === "sending" || (cooldown > 0 && emailState === "sent")) return;
     setEmailError("");
     setCodeError("");
     setNotice("");
+    const before = emailState;
     setEmailState("sending");
     try {
       const { status, json } = await postJson("/api/auth/send-code", { email });
       if (status === 200 && json?.ok) {
         setEmailState("sent");
+        setCode("");
         setCooldown(RESEND_SECONDS);
-        setNotice(`We sent a 6-digit code to ${email}.`);
+        setNotice(`We sent a code to ${email}.`);
         return;
       }
-      setEmailState(emailState === "sent" ? "sent" : "idle");
+      setEmailState(before === "sent" ? "sent" : "idle");
       setEmailError(json?.error?.fields?.email ?? json?.error?.message ?? "Could not send the code.");
       if (status === 429) setCooldown(RESEND_SECONDS);
     } catch {
-      setEmailState(emailState === "sent" ? "sent" : "idle");
+      setEmailState(before === "sent" ? "sent" : "idle");
       setEmailError("Could not reach the server. Check your connection and try again.");
     }
   }
 
-  async function verifyCode(e: React.FormEvent) {
-    e.preventDefault();
-    if (emailState !== "sent") return;
+  async function verifyCode() {
+    if (emailState !== "sent" || code.length < 6) return;
     setEmailState("verifying");
     setCodeError("");
     try {
       const { status, json } = await postJson("/api/auth/verify-email", { email, code });
       if (status === 200 && json?.ok) {
-                if (json.user?.registrationCompleted) {
-                    // Backup check: never let the register page sign in to a finished account.
-                    try {
-                      await postJson("/api/auth/logout");
-                    } catch {}
-                    setEmailState("idle");
-                    setCode("");
-                    setCooldown(0);
-                    setNotice("");
-                    setEmailError("This email is already registered. Log in instead.");
-                    return;
-                  }
-        setEmailState("verified");
-        setNotice("");
+        // email confirmed. Nothing is saved yet, that happens at "Create account".
+        setConfirmedBanner(true);
+        setStep(2);
         return;
       }
       setEmailState("sent");
-      setCodeError(json?.error?.fields?.code ?? json?.error?.message ?? "Could not confirm the code.");
+      setCodeError(json?.error?.message ?? "The code could not be confirmed. Please try again.");
     } catch {
       setEmailState("sent");
       setCodeError("Could not reach the server. Check your connection and try again.");
@@ -203,13 +257,15 @@ export function RegisterForm({ initialVerifiedEmail = null }: { initialVerifiedE
   }
 
   async function changeEmail() {
-    if (emailState === "verified") {
-      // Sign out of the half-finished account so the next email starts clean.
+    if (step > 1) {
+      // sign out first so the new email starts fresh
       try {
         await postJson("/api/auth/logout");
       } catch {}
     }
+    setStep(1);
     setEmailState("idle");
+    setConfirmedBanner(false);
     setCode("");
     setCodeError("");
     setEmailError("");
@@ -217,30 +273,73 @@ export function RegisterForm({ initialVerifiedEmail = null }: { initialVerifiedE
     setCooldown(0);
   }
 
-  // ---------- Create account ----------
+  // steps 2 to 4
+  function payload() {
+    const details: Record<string, unknown> = { ...values, accountType };
+    delete details.email;
+    delete details.confirmPassword;
+    if (isBusiness) {
+      details.businessLatitude = pins.businessPin?.lat ?? null;
+      details.businessLongitude = pins.businessPin?.lng ?? null;
+    } else {
+      details.latitude = pins.pin?.lat ?? null;
+      details.longitude = pins.pin?.lng ?? null;
+    }
+    return details;
+  }
+
+  // same checks as the server, but only for this step's fields
+  function stepErrors(s: 2 | 3 | 4): Errors {
+    const fields = STEP_FIELDS[accountType][s];
+    const checked = validateRegistration({ ...payload(), password: s === 4 ? (values.password ?? "") : "Placeholder1" });
+    const all: Errors = checked.ok ? {} : checked.errors;
+    if (s === 4 && (values.confirmPassword ?? "") !== (values.password ?? "")) {
+      all.confirmPassword = values.confirmPassword ? "The passwords don't match." : "Type the password again.";
+    }
+    return Object.fromEntries(Object.entries(all).filter(([k]) => fields.includes(k)));
+  }
+
+  function goNext(s: 2 | 3) {
+    const errs = stepErrors(s);
+    setErrors(errs);
+    setFormError("");
+    if (Object.keys(errs).length) {
+      setFormError("Please fix the highlighted fields.");
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('form [aria-invalid="true"]')?.focus());
+      return;
+    }
+    setConfirmedBanner(false);
+    setStep((s + 1) as Step);
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (busy || emailState !== "verified") return;
+    if (step !== 4) return;
+    if (busy) return;
+    const errs = stepErrors(4);
+    setErrors(errs);
+    if (Object.keys(errs).length) {
+      setFormError("Please fix the highlighted fields.");
+      return;
+    }
     setBusy(true);
     setFormError("");
-    setErrors({});
     try {
-      const details: Values = { ...values };
-      delete details.email;
-      const { status, json } = await postJson("/api/auth/complete-registration", {
-        ...details,
-        accountType,
-      });
+      const { status, json } = await postJson("/api/auth/complete-registration", payload());
       if (status === 201 && json?.ok) {
-        router.push("/dashboard");
-        router.refresh();
+        // the server signed them out, so they log in next
+        setCreated(true);
         return;
       }
       if (json?.error?.code === "email_not_verified") {
-        setEmailState("idle");
-        setFormError("Your email confirmation expired. Confirm your email again.");
+        await changeEmail();
+        setEmailError("Your email confirmation expired. Send a new code to continue.");
       } else if (json?.error?.fields) {
-        setErrors(json.error.fields);
+        const fields = json.error.fields;
+        setErrors(fields);
+        // go back to the first step with a problem
+        const target = ([2, 3, 4] as const).find((s) => STEP_FIELDS[accountType][s].some((f) => fields[f]));
+        if (target && target !== 4) setStep(target);
         setFormError("Please fix the highlighted fields.");
       } else {
         setFormError(json?.error?.message ?? "Something went wrong. Please try again.");
@@ -252,320 +351,413 @@ export function RegisterForm({ initialVerifiedEmail = null }: { initialVerifiedE
     }
   }
 
-  // ---------- Location suggestions ----------
-  const barangaySuggestions = async (text: string): Promise<Suggestion[]> => searchBarangays(text);
+  const pinKey = isBusiness ? "businessPin" : "pin";
+  const rules = passwordRules(values.password ?? "");
+  const matches = !!values.password && values.password === values.confirmPassword;
+  const currentPin = pins[pinKey];
+  const tradeName = TRADES.find((t) => t.slug === values.businessTrade)?.name;
 
-  async function placeSuggestions(text: string, signal: AbortSignal): Promise<Suggestion[]> {
-    const barangay = accountType === "customer" ? values.barangay : values.businessBarangay;
-    const params = new URLSearchParams({ q: text, barangay: barangay ?? "" });
-    const res = await fetch(`/api/locations/places?${params}`, { signal });
-    if (!res.ok) return [];
-    const json: ApiResponse = await res.json();
-    setPlacesEnabled(json.enabled !== false);
-    return json.suggestions ?? [];
+  const heading = (text: string) => (
+    <h2 ref={headingRef} tabIndex={-1} className="text-2xl font-bold tracking-tight focus:outline-none">
+      {text}
+    </h2>
+  );
+
+    if (created) {
+    return (
+      <div role="status" className="mt-6 rounded-lg border border-[var(--teal)] bg-white p-5">
+        <div className="flex items-start gap-3">
+          <svg aria-hidden="true" viewBox="0 0 20 20" className="mt-0.5 h-6 w-6 shrink-0 text-[var(--teal)]" fill="none" stroke="currentColor" strokeWidth="2.2">
+            <path d="M4 10.5l4 4 8-9" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <div>
+            <p className="text-lg font-semibold">Account created successfully! Please log in.</p>
+            <p className="mt-1 text-sm">Taking you to the login page...</p>
+          </div>
+        </div>
+        <button type="button" onClick={() => router.replace("/login?created=1")} className={`${buttonClass} mt-4 w-full sm:w-auto`}>
+          Log in now
+        </button>
+      </div>
+    );
   }
-
-  function barangayConfirmed(raw: string | undefined): string | undefined {
-    const official = raw ? resolveBarangay(raw) : null;
-    return official ? formatBarangayLabel(official) : undefined;
-  }
-
-  const isBusiness = accountType === "establishment";
-  const verified = emailState === "verified";
-  const emailLocked = emailState !== "idle" && emailState !== "sending";
 
   return (
-    <form onSubmit={submit} className="mt-6 space-y-8" noValidate>
-      <fieldset>
-        <legend className="text-sm font-medium">I want to</legend>
-        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {(
-            [
-              ["customer", "Book services"],
-              ["establishment", "Register my business"],
-            ] as const
-          ).map(([value, text]) => (
-            <label
-              key={value}
-              className={`cursor-pointer rounded-md border px-4 py-3 text-base font-medium has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--teal)] ${
-                accountType === value
-                  ? "border-[var(--ink)] bg-white"
-                  : "border-[var(--rule)] bg-transparent"
-              }`}
-            >
-              <input
-                type="radio"
-                name="accountType"
-                value={value}
-                checked={accountType === value}
-                onChange={() => {
-                  setAccountType(value);
-                  setErrors({});
-                  setFormError("");
-                }}
-                className="mr-2 accent-[var(--teal)]"
-              />
-              {text}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+    <div>
+      <Progress step={step} />
 
-      {/* ---------- Step 1: confirm the email ---------- */}
-      <fieldset>
-        <legend className="text-xl font-bold">Confirm your email</legend>
-        <div className="mt-4">
-          <label htmlFor="email" className="text-sm font-medium">
-            Email
-          </label>
-          <div className="mt-1 flex flex-col gap-2 sm:flex-row">
-            <input
-              id="email"
-              name="email"
-              type="email"
-              inputMode="email"
-              autoComplete="email"
-              value={values.email ?? ""}
-              readOnly={emailLocked}
-              onChange={(e) => {
-                setValue("email", e.target.value);
-                setEmailError("");
-              }}
-              aria-invalid={emailError ? true : undefined}
-              aria-describedby={["email-hint", emailError ? "email-error" : ""].filter(Boolean).join(" ")}
-              className={`${inputClass} !mt-0 sm:flex-1`}
-            />
-            {emailState === "idle" || emailState === "sending" ? (
-              <button
-                type="button"
-                onClick={sendCode}
-                disabled={emailState === "sending" || !email}
-                className={buttonClass}
-              >
-                {emailState === "sending" ? "Sending..." : "Send code"}
+      {/* step 1 */}
+      {step === 1 ? (
+        <div className="mt-6 space-y-5">
+          {heading("Confirm your email")}
+          <p>We&apos;ll email you a code. Once your email is confirmed, you&apos;ll fill in your details.</p>
+          <div>
+            <label htmlFor="email" className="text-sm font-medium">
+              Email
+            </label>
+            <div className="mt-1 flex flex-col gap-2 sm:flex-row">
+              <input
+                id="email"
+                name="email"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                value={values.email ?? ""}
+                readOnly={emailState === "sent" || emailState === "verifying"}
+                onChange={(e) => {
+                  setValue("email", e.target.value);
+                  setEmailError("");
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && emailState === "idle") {
+                    e.preventDefault();
+                    sendCode();
+                  }
+                }}
+                aria-invalid={emailError ? true : undefined}
+                aria-describedby={emailError ? "email-error" : undefined}
+                className={`${inputClass} !mt-0 sm:flex-1`}
+              />
+              {emailState === "idle" || emailState === "sending" ? (
+                <button type="button" onClick={sendCode} disabled={emailState === "sending" || !email} className={buttonClass}>
+                  {emailState === "sending" ? "Sending..." : "Send code"}
+                </button>
+              ) : (
+                <button type="button" onClick={changeEmail} className={`${linkButtonClass} self-start sm:self-center`}>
+                  Use a different email
+                </button>
+              )}
+            </div>
+            {emailError ? (
+              <p id="email-error" role="alert" className="mt-1 text-sm font-medium text-[var(--danger)]">
+                {emailError}
+              </p>
+            ) : null}
+          </div>
+
+          {emailState === "sent" || emailState === "verifying" ? (
+            <div className="rounded-lg border border-[var(--rule)] bg-white p-4">
+              <p role="status">{notice}</p>
+              <p className="mt-1 text-sm">The code is valid for 1 hour. Check your spam folder if you don&apos;t see it.</p>
+              <label htmlFor="code" className="mt-4 block text-sm font-medium">
+                Code from the email
+              </label>
+              <div className="mt-1 flex flex-wrap items-center gap-3">
+                <input
+                  id="code"
+                  name="code"
+                  value={code}
+                  onChange={(e) => {
+                    setCode(e.target.value.replace(/\D/g, "").slice(0, 10));
+                    setCodeError("");
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      verifyCode();
+                    }
+                  }}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={10}
+                  aria-invalid={codeError ? true : undefined}
+                  aria-describedby={codeError ? "code-error" : undefined}
+                  className={`${inputClass} !mt-0 w-56 max-w-full text-center text-2xl tracking-[0.3em]`}
+                />
+                <button type="button" onClick={verifyCode} disabled={emailState === "verifying" || code.length < 6} className={buttonClass}>
+                  {emailState === "verifying" ? "Checking..." : "Confirm email"}
+                </button>
+              </div>
+              {codeError ? (
+                <p id="code-error" role="alert" className="mt-2 text-sm font-medium text-[var(--danger)]">
+                  {codeError}
+                </p>
+              ) : null}
+              <button type="button" onClick={sendCode} disabled={cooldown > 0} className={`${linkButtonClass} mt-2`}>
+                {cooldown > 0 ? `Send a new code in ${cooldown}s` : "Send a new code"}
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* steps 2 to 4 are one form */}
+      {step > 1 ? (
+        <form onSubmit={submit} noValidate className="mt-6 space-y-6">
+          {confirmedBanner ? (
+            <div role="status" className="flex items-start gap-3 rounded-lg border border-[var(--teal)] bg-white p-4">
+              <svg aria-hidden="true" viewBox="0 0 20 20" className="mt-0.5 h-5 w-5 shrink-0 text-[var(--teal)]" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <path d="M4 10.5l4 4 8-9" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <p>
+                <strong>Your email has been confirmed.</strong> Please continue filling in your details.
+              </p>
+            </div>
+          ) : null}
+          <p className="flex flex-wrap items-center gap-x-3 text-sm">
+            <span className="[overflow-wrap:anywhere]">
+              Signing up as <strong>{email}</strong>
+            </span>
+            <button type="button" onClick={changeEmail} className={linkButtonClass}>
+              Use a different email
+            </button>
+          </p>
+
+          {step === 2 ? (
+            <>
+              {heading(isBusiness ? "Owner and business details" : "Your details")}
+              <fieldset>
+                <legend className="text-sm font-medium">I want to</legend>
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {(
+                    [
+                      ["customer", "Book services", "Find and book local service businesses."],
+                      ["establishment", "Register my business", "Receive bookings and manage your crew."],
+                    ] as const
+                  ).map(([value, text, sub]) => (
+                    <label
+                      key={value}
+                      className={`flex cursor-pointer gap-3 rounded-lg border p-4 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--teal)] ${
+                        accountType === value ? "border-[var(--ink)] bg-white" : "border-[var(--rule)]"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="accountType"
+                        value={value}
+                        checked={accountType === value}
+                        onChange={() => {
+                          setAccountType(value);
+                          setErrors({});
+                          setFormError("");
+                        }}
+                        className="mt-1 accent-[var(--teal)]"
+                      />
+                      <span>
+                        <span className="block font-medium">{text}</span>
+                        <span className="block text-sm">{sub}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <div className="space-y-4">
+                <Field name="fullName" label={isBusiness ? "Owner's full name" : "Full name"} autoComplete="name" {...fieldProps} />
+                <Field name="phone" label="Mobile number" type="tel" inputMode="tel" autoComplete="tel" hint="Example: 0917 123 4567" {...fieldProps} />
+                {isBusiness ? (
+                  <>
+                    <Field name="businessName" label="Business name" autoComplete="organization" {...fieldProps} />
+                    <div>
+                      <label htmlFor="businessTrade" className="text-sm font-medium">
+                        Type of service
+                      </label>
+                      <select
+                        id="businessTrade"
+                        value={values.businessTrade ?? ""}
+                        onChange={(e) => setValue("businessTrade", e.target.value)}
+                        aria-invalid={errors.businessTrade ? true : undefined}
+                        aria-describedby={errors.businessTrade ? "businessTrade-error" : undefined}
+                        className={inputClass}
+                      >
+                        <option value="">Choose one</option>
+                        {TRADES.map((t) => (
+                          <option key={t.slug} value={t.slug}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </select>
+                      <FieldError id="businessTrade-error" text={errors.businessTrade} />
+                    </div>
+                    <Field name="businessPhone" label="Business phone" type="tel" inputMode="tel" optional hint="Leave blank to use your mobile number." {...fieldProps} />
+                    <Field name="permitNumber" label="Business permit number" hint="The administrator checks this before your business goes live." {...fieldProps} />
+                  </>
+                ) : null}
+              </div>
+            </>
+          ) : null}
+
+          {step === 3 ? (
+            isBusiness ? (
+              <>
+                {heading("Business location")}
+                <LocationPicker
+                  key="businessPin"
+                  id="businessPin"
+                  area="ipil"
+                  label="Pin your business on the map"
+                  hint="Your business must be in Ipil. Use your location, search, or tap the map."
+                  value={pins.businessPin}
+                  error={errors.businessPin}
+                  onPick={(pin, found) => {
+                    setPins((p) => ({ ...p, businessPin: pin }));
+                    setErrors((e) => ({ ...e, businessPin: "" }));
+                    if (found.barangay !== null) setValue("businessBarangay", found.barangay);
+                    if (found.addressLine && !(values.businessAddressLine ?? "").trim()) setValue("businessAddressLine", found.addressLine);
+                  }}
+                  onClear={() => setPins((p) => ({ ...p, businessPin: null }))}
+                />
+                <div className="space-y-4">
+                  <div>
+                    <label htmlFor="businessBarangay" className="text-sm font-medium">
+                      Barangay (Ipil)
+                    </label>
+                    <select
+                      id="businessBarangay"
+                      value={values.businessBarangay ?? ""}
+                      onChange={(e) => setValue("businessBarangay", e.target.value)}
+                      aria-invalid={errors.businessBarangay ? true : undefined}
+                      aria-describedby={errors.businessBarangay ? "businessBarangay-error" : undefined}
+                      className={inputClass}
+                    >
+                      <option value="">Choose a barangay</option>
+                      {BARANGAYS.map((b) => (
+                        <option key={b.name} value={b.name}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                    <FieldError id="businessBarangay-error" text={errors.businessBarangay} />
+                  </div>
+                  <Field
+                    name="businessAddressLine"
+                    label="Street, purok or landmark"
+                    autoComplete="street-address"
+                    placeholder="e.g. National Highway, near the plaza"
+                    hint="Filled in from your pin when we can find it. Edit it if it's wrong."
+                    {...fieldProps}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                {heading("Your address")}
+                <LocationPicker
+                  key="pin"
+                  id="pin"
+                  area="anywhere"
+                  label="Pin your home on the map"
+                  hint="You can be anywhere. Use your location, search, or tap the map."
+                  value={pins.pin}
+                  error={errors.pin}
+                  onPick={(pin, found) => {
+                    setPins((p) => ({ ...p, pin }));
+                    setErrors((e) => ({ ...e, pin: "" }));
+                    // fill in what the map knows, but keep a street they already typed
+                    if (found.barangay !== null) setValue("barangay", found.barangay);
+                    if (found.town) setValue("municipality", found.town);
+                    if (found.province) setValue("province", found.province);
+                    if (found.addressLine && !(values.addressLine ?? "").trim()) setValue("addressLine", found.addressLine);
+                  }}
+                  onClear={() => setPins((p) => ({ ...p, pin: null }))}
+                />
+                <AddressFields
+                  values={values}
+                  errors={errors}
+                  onChange={(name, v) => setValue(name, v)}
+                  streetHint="Filled in from your pin when we can find it. Edit it if it's wrong."
+                />
+              </>
+            )
+          ) : null}
+
+          {step === 4 ? (
+            <>
+              {heading("Set a password")}
+              <div className="space-y-4">
+                <PasswordInput
+                  id="password"
+                  label="Password"
+                  value={values.password ?? ""}
+                  onChange={(v) => setValue("password", v)}
+                  error={errors.password}
+                  describedBy="password-rules"
+                />
+                <ul id="password-rules" className="space-y-1 text-sm">
+                  <Check ok={rules.length} text="At least 8 characters" />
+                  <Check ok={rules.letterAndNumber} text="At least one letter and one number" />
+                </ul>
+                <PasswordInput
+                  id="confirmPassword"
+                  label="Confirm password"
+                  value={values.confirmPassword ?? ""}
+                  onChange={(v) => setValue("confirmPassword", v)}
+                  error={errors.confirmPassword}
+                  describedBy="password-match"
+                />
+                <p id="password-match" className={`text-sm ${matches ? "text-[var(--teal)]" : ""}`} aria-live="polite">
+                  {values.confirmPassword ? (matches ? "Passwords match." : "The passwords don't match yet.") : ""}
+                </p>
+              </div>
+
+              <section aria-labelledby="review-h" className="rounded-lg border border-[var(--rule)] bg-white p-4">
+                <h3 id="review-h" className="font-semibold">
+                  Check your details
+                </h3>
+                <dl className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm [overflow-wrap:anywhere]">
+                  <dt className="font-medium">Account</dt>
+                  <dd>{isBusiness ? "Business" : "Customer"}</dd>
+                  <dt className="font-medium">Name</dt>
+                  <dd>{values.fullName}</dd>
+                  <dd>{formatPhMobile(normalizePhMobile(values.phone ?? "")) || values.phone}</dd>
+                  <dd>{values.phone}</dd>
+                  {isBusiness ? (
+                    <>
+                      <dt className="font-medium">Business</dt>
+                      <dd>
+                        {values.businessName}
+                        {tradeName ? ` · ${tradeName}` : ""}
+                      </dd>
+                    </>
+                  ) : null}
+                  <dt className="font-medium">Address</dt>
+                  <dd>
+                    {isBusiness
+                      ? [values.businessAddressLine, values.businessBarangay ? formatBarangayLabel(values.businessBarangay) : ""].filter(Boolean).join(", ")
+                      : formatAddress(values)}
+                  </dd>
+                  <dt className="font-medium">Map pin</dt>
+                  <dd>{currentPin ? formatPin(currentPin) : "Not pinned"}</dd>
+                </dl>
+                <div className="mt-2 flex flex-wrap gap-x-4">
+                  <button type="button" onClick={() => setStep(2)} className={linkButtonClass}>
+                    Change details
+                  </button>
+                  <button type="button" onClick={() => setStep(3)} className={linkButtonClass}>
+                    Change location
+                  </button>
+                </div>
+              </section>
+            </>
+          ) : null}
+
+          {formError ? (
+            <p role="alert" className="font-medium text-[var(--danger)]">
+              {formError}
+            </p>
+          ) : null}
+
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
+            {step > 2 ? (
+              <button type="button" onClick={() => { setFormError(""); setStep((step - 1) as Step); }} className={secondaryClass}>
+                Back
               </button>
             ) : (
-              <button type="button" onClick={changeEmail} className={`${linkButtonClass} self-start py-3 sm:self-center`}>
-                Use a different email
+              <span />
+            )}
+            {/* Different keys on purpose. If React reused the Continue button as the
+                submit button, the click would also submit the form. */}
+            {step < 4 ? (
+              <button key="continue" type="button" onClick={() => goNext(step as 2 | 3)} className={buttonClass}>
+                Continue
+              </button>
+            ) : (
+              <button key="create" type="submit" disabled={busy} className={buttonClass}>
+                {busy ? "Creating account..." : "Create account"}
               </button>
             )}
           </div>
-          <p id="email-hint" className="mt-1 text-sm">
-            We will send a 6-digit code to this address.
-          </p>
-          {emailError ? (
-            <p id="email-error" role="alert" className="mt-1 text-sm font-medium text-[var(--danger)]">
-              {emailError}
-            </p>
-          ) : null}
-        </div>
-
-        {emailState === "sent" || emailState === "verifying" ? (
-          <div className="mt-5 rounded-md border border-[var(--rule)] bg-white p-4">
-            <p role="status" className="text-base">
-              {notice}
-            </p>
-            <p className="mt-1 text-sm">The code is valid for 1 hour. Look in spam if you don&apos;t see it.</p>
-            <label htmlFor="code" className="mt-4 block text-sm font-medium">
-                Code from your email
-            </label>
-            <div className="mt-1 flex flex-wrap items-center gap-3">
-              <input
-                id="code"
-                name="code"
-                value={code}
-                onChange={(e) => {
-                  setCode(e.target.value.replace(/\D/g, "").slice(0, 10));
-                  setCodeError("");
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") verifyCode(e);
-                }}
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={10}
-                aria-invalid={codeError ? true : undefined}
-                aria-describedby={codeError ? "code-error" : undefined}
-                className={`${inputClass} !mt-0 max-w-48 text-center text-2xl tracking-[0.4em]`}
-                style={{ fontFamily: "var(--font-entry), ui-monospace, monospace" }}
-              />
-              <button
-                type="button"
-                onClick={verifyCode}
-                disabled={emailState === "verifying" || code.length < 6}
-                className={buttonClass}
-              >
-                {emailState === "verifying" ? "Checking..." : "Confirm code"}
-              </button>
-            </div>
-            {codeError ? (
-              <p id="code-error" role="alert" className="mt-2 text-sm font-medium text-[var(--danger)]">
-                {codeError}
-              </p>
-            ) : null}
-            <button type="button" onClick={sendCode} disabled={cooldown > 0} className={`${linkButtonClass} mt-3`}>
-              {cooldown > 0 ? `Send a new code in ${cooldown}s` : "Send a new code"}
-            </button>
-          </div>
-        ) : null}
-
-        {verified ? (
-          <p role="status" className="mt-4 flex items-center gap-2 font-medium text-[var(--teal)]">
-            <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M4 10.5l4 4 8-9" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            Email confirmed
-          </p>
-        ) : null}
-        {notice && verified ? <p className="mt-2 text-sm">{notice}</p> : null}
-      </fieldset>
-
-      <fieldset className="space-y-4">
-        <legend className="text-xl font-bold">{isBusiness ? "Owner details" : "Your details"}</legend>
-        <Field name="fullName" label="Full name" autoComplete="name" {...fieldProps} />
-        <Field
-          name="phone"
-          label="Mobile number"
-          type="tel"
-          inputMode="tel"
-          autoComplete="tel"
-          hint="Example: 0917 123 4567"
-          {...fieldProps}
-        />
-        {!isBusiness ? (
-          <>
-            <AutocompleteInput
-              name="barangay"
-              label="Barangay"
-              value={values.barangay ?? ""}
-              onChange={(v) => setValue("barangay", v)}
-              getSuggestions={barangaySuggestions}
-              debounceMs={0}
-              hint="Start typing, for example “Sanito”, then choose from the list."
-              confirmed={barangayConfirmed(values.barangay)}
-              error={errors.barangay}
-            />
-            <AutocompleteInput
-              name="addressLine"
-              label="Street, purok or landmark"
-              value={values.addressLine ?? ""}
-              onChange={(v) => setValue("addressLine", v)}
-              getSuggestions={placeSuggestions}
-              minChars={3}
-              autoComplete="street-address"
-              hint="Choose a suggestion, or write it yourself."
-              error={errors.addressLine}
-              footer={placesCredit}
-              noMatchText={placesEnabled ? "No match found. Keep what you typed if it is correct." : undefined}
-            />
-          </>
-        ) : null}
-      </fieldset>
-
-      {isBusiness ? (
-        <fieldset className="space-y-4">
-          <legend className="text-xl font-bold">Business details</legend>
-          <Field name="businessName" label="Business name" autoComplete="organization" {...fieldProps} />
-          <div>
-            <label htmlFor="businessTrade" className="text-sm font-medium">
-              Type of service
-            </label>
-            <select
-              id="businessTrade"
-              name="businessTrade"
-              value={values.businessTrade ?? ""}
-              onChange={(e) => setValue("businessTrade", e.target.value)}
-              aria-invalid={errors.businessTrade ? true : undefined}
-              aria-describedby={errors.businessTrade ? "businessTrade-error" : undefined}
-              className={inputClass}
-            >
-              <option value="">Choose one</option>
-              {TRADES.map((t) => (
-                <option key={t.slug} value={t.slug}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-            {errors.businessTrade ? (
-              <p id="businessTrade-error" className="mt-1 text-sm font-medium text-[var(--danger)]">
-                {errors.businessTrade}
-              </p>
-            ) : null}
-          </div>
-          <AutocompleteInput
-            name="businessBarangay"
-            label="Business barangay"
-            value={values.businessBarangay ?? ""}
-            onChange={(v) => setValue("businessBarangay", v)}
-            getSuggestions={barangaySuggestions}
-            debounceMs={0}
-            hint="Start typing, for example “Sanito”, then choose from the list."
-            confirmed={barangayConfirmed(values.businessBarangay)}
-            error={errors.businessBarangay}
-          />
-          <AutocompleteInput
-            name="businessAddressLine"
-            label="Business street, purok or landmark"
-            value={values.businessAddressLine ?? ""}
-            onChange={(v) => setValue("businessAddressLine", v)}
-            getSuggestions={placeSuggestions}
-            minChars={3}
-            hint="Choose a suggestion, or write it yourself."
-            error={errors.businessAddressLine}
-            footer={placesCredit}
-            noMatchText={placesEnabled ? "No match found. Keep what you typed if it is correct." : undefined}
-          />
-          <Field
-            name="businessPhone"
-            label="Business phone"
-            type="tel"
-            inputMode="tel"
-            optional
-            hint="Leave blank to use your mobile number."
-            {...fieldProps}
-          />
-          <Field
-            name="permitNumber"
-            label="Business permit number"
-            hint="The administrator checks this before your business goes live."
-            {...fieldProps}
-          />
-        </fieldset>
+        </form>
       ) : null}
-
-      <fieldset className="space-y-4">
-        <legend className="text-xl font-bold">Set a password</legend>
-        <Field
-          name="password"
-          label="Password"
-          type="password"
-          autoComplete="new-password"
-          hint="At least 8 characters."
-          {...fieldProps}
-        />
-      </fieldset>
-
-      {formError ? (
-        <p role="alert" className="font-medium text-[var(--danger)]">
-          {formError}
-        </p>
-      ) : null}
-
-      <div>
-        <button
-          type="submit"
-          disabled={busy || !verified}
-          aria-describedby={verified ? undefined : "create-hint"}
-          className={buttonClass}
-        >
-          {busy ? "Creating account..." : "Create account"}
-        </button>
-        {!verified ? (
-          <p id="create-hint" className="mt-2 text-sm">
-            Confirm your email with the 6-digit code to unlock this button.
-          </p>
-        ) : null}
-      </div>
-    </form>
+    </div>
   );
 }

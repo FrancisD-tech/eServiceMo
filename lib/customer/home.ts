@@ -1,8 +1,9 @@
 import { createClient } from "@/lib/supabase/server";
+import { isPhoneStatus, type PhoneStatus } from "@/lib/phone";
 import { listCustomerBookings, type BookingListItem } from "@/lib/bookings/data";
 
-// Everything the customer home page shows, read with the customer's own
-// session, so the database access rules decide what they may see.
+// Data for the customer pages. Uses the customer's own login, so they only
+// get what the database allows them to see.
 
 export type VerificationStatus = "none" | "pending" | "approved" | "rejected";
 
@@ -10,8 +11,13 @@ export type CustomerHomeData = {
   profile: {
     fullName: string | null;
     phone: string | null;
+    // set by businesses after they call (migration 012)
+    phoneStatus: PhoneStatus;
     barangay: string | null;
     addressLine: string | null;
+    municipality: string | null;
+    province: string | null;
+    pin: { lat: number; lng: number } | null;
   };
   verification: {
     status: VerificationStatus;
@@ -36,7 +42,7 @@ export async function loadCustomerHome(
   const [profileRes, verificationRes, partnersRes, bookingsRes] = await Promise.all([
     supabase
       .from("profiles")
-      .select("full_name, phone, barangay, address_line")
+      .select("full_name, phone, phone_status, barangay, address_line, municipality, province, latitude, longitude")
       .eq("id", userId)
       .maybeSingle(),
     supabase
@@ -46,7 +52,7 @@ export async function loadCustomerHome(
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
-    // Only approved businesses are visible to customers (migration 001 rules).
+    // customers only see approved businesses
     includePartners
       ? supabase
           .from("establishments")
@@ -73,8 +79,15 @@ export async function loadCustomerHome(
     profile: {
       fullName: profileRes.data.full_name,
       phone: profileRes.data.phone,
+      phoneStatus: isPhoneStatus(profileRes.data.phone_status) ? profileRes.data.phone_status : "unconfirmed",
       barangay: profileRes.data.barangay,
       addressLine: profileRes.data.address_line,
+      municipality: profileRes.data.municipality,
+      province: profileRes.data.province,
+      pin:
+        typeof profileRes.data.latitude === "number" && typeof profileRes.data.longitude === "number"
+          ? { lat: profileRes.data.latitude, lng: profileRes.data.longitude }
+          : null,
     },
     verification: {
       status: (v?.status as VerificationStatus | undefined) ?? "none",

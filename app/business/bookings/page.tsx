@@ -13,7 +13,7 @@ const GROUPS: { id: string; title: string; empty: string; statuses: BookingStatu
     id: "action",
     title: "Needs your action",
     empty: "Nothing to do right now. New requests appear here, oldest first.",
-    statuses: ["requested", "survey_scheduled", "down_payment_review", "ready_to_schedule"],
+    statuses: ["requested", "survey_scheduled", "down_payment_review", "ready_to_schedule", "paused", "done", "balance_review"],
   },
   {
     id: "waiting",
@@ -21,7 +21,8 @@ const GROUPS: { id: string; title: string; empty: string; statuses: BookingStatu
     empty: "No quotations or payments waiting.",
     statuses: ["quoted", "awaiting_down_payment"],
   },
-  { id: "closed", title: "Declined or cancelled", empty: "None.", statuses: ["declined", "cancelled"] },
+  { id: "jobs", title: "Confirmed jobs", empty: "No jobs in progress.", statuses: ["scheduled", "on_the_way", "in_progress", "balance_due"] },
+  { id: "closed", title: "Completed, declined or cancelled", empty: "None.", statuses: ["completed", "declined", "cancelled"] },
 ];
 
 function Group({ title, id, empty, items }: { title: string; id: string; empty: string; items: BookingListItem[] }) {

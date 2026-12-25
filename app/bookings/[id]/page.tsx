@@ -2,7 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Card, Facts, NextStep, PaymentList, PolicyFacts, QuoteDetails, RequestDetails, StatusBadge, SurveyDetails, Timeline } from "@/components/bookings/booking-parts";
+import { CrewCard } from "@/components/bookings/crew-list";
+import { JobBill, JobProgress } from "@/components/bookings/job-parts";
 import { CustomerBookingActions } from "@/components/customer/booking-customer-actions";
+import { JobAnswers } from "@/components/customer/job-answers";
 import { CustomerShell } from "@/components/customer/customer-shell";
 import { loadBooking } from "@/lib/bookings/data";
 import { formatRef, manilaToday } from "@/lib/bookings/status";
@@ -42,8 +45,13 @@ async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
             downPaymentAmount={b.downPaymentAmount}
             quoteExpired={!!b.quoteValidUntil && b.quoteValidUntil < manilaToday()}
             paymentInstructions={b.policies.paymentInstructions}
-            lastRejectedNote={b.status === "awaiting_down_payment" ? (lastRejected?.reviewNotes ?? null) : null}
+            balance={b.balance}
+            lastRejectedNote={b.status === "awaiting_down_payment" || (b.status === "balance_due" && lastRejected?.kind === "balance") ? (lastRejected?.reviewNotes ?? null) : null}
           />
+          <JobAnswers bookingId={b.id} offerAt={b.offerAt} offerNote={b.offerNote} currentAt={b.scheduledAt} charges={b.charges.filter((c) => c.status === "pending")} />
+          <JobProgress b={b} side="customer" />
+          <CrewCard b={b} />
+          <JobBill b={b} />
           {b.declineReason ? <Card title="Reason from the business">{b.declineReason}</Card> : null}
           <QuoteDetails b={b} />
           <SurveyDetails b={b} />

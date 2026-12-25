@@ -5,6 +5,14 @@ export type BookingStatus =
   | "awaiting_down_payment"
   | "down_payment_review"
   | "ready_to_schedule"
+  | "scheduled"
+  | "on_the_way"
+  | "in_progress"
+  | "paused"
+  | "done"
+  | "balance_due"
+  | "balance_review"
+  | "completed"
   | "declined"
   | "cancelled";
 
@@ -15,6 +23,13 @@ export const OPEN_STATUSES: BookingStatus[] = [
   "awaiting_down_payment",
   "down_payment_review",
   "ready_to_schedule",
+  "scheduled",
+  "on_the_way",
+  "in_progress",
+  "paused",
+  "done",
+  "balance_due",
+  "balance_review",
 ];
 
 type Tone = "action" | "waiting" | "done" | "closed";
@@ -69,8 +84,72 @@ export const STATUS_INFO: Record<
     tone: "done",
     customerTone: "done",
     businessTone: "action",
-    customerNext: "Your booking is confirmed. The business will set the work schedule and crew.",
-    businessNext: "Confirmed. Set the schedule and crew (coming in the next update).",
+    customerNext: "Your booking is confirmed. The business will set the date.",
+    businessNext: "Confirmed. Set the date and time.",
+  },
+  scheduled: {
+    label: "Scheduled",
+    tone: "done",
+    customerTone: "done",
+    businessTone: "action",
+    customerNext: "The date is set. You will see here when the crew is on the way.",
+    businessNext: "Tick the steps as you prepare. Tap the button when your crew leaves.",
+  },
+  on_the_way: {
+    label: "On the way",
+    tone: "done",
+    customerTone: "done",
+    businessTone: "action",
+    customerNext: "The crew is on the way to you.",
+    businessNext: "Update the status when you arrive.",
+  },
+  in_progress: {
+    label: "In progress",
+    tone: "done",
+    customerTone: "done",
+    businessTone: "action",
+    customerNext: "The work has started.",
+    businessNext: "Mark it as done when the work is finished.",
+  },
+  paused: {
+    label: "Paused",
+    tone: "waiting",
+    customerTone: "waiting",
+    businessTone: "action",
+    customerNext: "The job is paused. The business will offer a date to continue.",
+    businessNext: "Offer the customer a date to continue.",
+  },
+  done: {
+    label: "Done",
+    tone: "done",
+    customerTone: "waiting",
+    businessTone: "action",
+    customerNext: "The work is finished. The business is preparing your final bill.",
+    businessNext: "Add any extra charges, then send the final bill.",
+  },
+  balance_due: {
+    label: "Waiting for balance",
+    tone: "action",
+    customerTone: "action",
+    businessTone: "waiting",
+    customerNext: "Pay the balance and upload the receipt, or pay the business in cash.",
+    businessNext: "Waiting for the balance. If the customer paid in cash, record it.",
+  },
+  balance_review: {
+    label: "Balance being checked",
+    tone: "waiting",
+    customerTone: "waiting",
+    businessTone: "action",
+    customerNext: "The business is checking your payment.",
+    businessNext: "Check the receipt against your GCash, Maya or bank account.",
+  },
+  completed: {
+    label: "Completed",
+    tone: "closed",
+    customerTone: "done",
+    businessTone: "done",
+    customerNext: "Finished and fully paid. Thank you for booking.",
+    businessNext: "Finished and fully paid.",
   },
   declined: {
     label: "Declined",
@@ -112,8 +191,31 @@ export const EVENT_LABEL: Record<string, string> = {
   declined: "Request declined by the business",
   cancelled: "Cancelled by the customer",
   payment_sent: "Down payment receipt sent",
+  balance_sent: "Balance receipt sent",
   payment_confirmed: "Payment confirmed",
   payment_rejected: "Payment not accepted",
+  job_scheduled: "Date set",
+  date_offered: "New date offered",
+  date_accepted: "New date accepted",
+  date_refused: "New date refused",
+  date_kept: "Current date kept",
+  crew_set: "Crew chosen",
+  crew_cleared: "Crew removed",
+  job_on_the_way: "Crew on the way",
+  job_in_progress: "Work started",
+  job_paused: "Job paused",
+  job_delayed: "Delay reported",
+  job_done: "Work finished",
+  job_delivered: "Food delivered",
+  charge_added: "Extra charge added",
+  charge_removed: "Extra charge removed",
+  charge_agreed: "Extra charge agreed",
+  charge_refused: "Extra charge refused",
+  bill_sent: "Final bill sent",
+  cash_received: "Balance paid in cash",
+  job_completed: "Completed",
+  phone_confirmed: "Customer's number confirmed by the business",
+  phone_wrong: "Customer's number marked wrong by the business",
 };
 
 export function formatRef(refNo: number): string {
