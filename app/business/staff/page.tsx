@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { EquipmentManager } from "@/components/business/equipment-manager";
 import { StaffManager } from "@/components/business/staff-manager";
 import { CustomerShell } from "@/components/customer/customer-shell";
 import { formatDateTime, formatRef, manilaToday } from "@/lib/bookings/status";
@@ -10,14 +11,14 @@ import { BUSINESS_NAV } from "@/lib/nav";
 import { loadStaff } from "@/lib/staff";
 import { skillsOf } from "@/lib/workflow";
 
-export const metadata = { title: "Staff | eServiceMo" };
+export const metadata = { title: "Staff and equipment | eServiceMo" };
 
 async function Staff() {
   const user = await requireOwner();
   const [data, home] = await Promise.all([loadStaff(user.establishmentId), loadBusinessHome(user.establishmentId)]);
   const trade = home?.establishment.tradeSlug;
   const skills = skillsOf(trade, home?.services ?? []);
-  // jobs whose crew changed: someone is on leave, removed, or booked twice
+  // jobs with a problem: someone is on leave, removed or booked twice, or equipment ran out
   const affected = data.jobs.filter((j) => j.status === "scheduled").flatMap((j) => {
     const problems = crewProblems(j, data);
     return problems.length ? [{ ...j, problems }] : [];
@@ -50,6 +51,7 @@ async function Staff() {
             </section>
           ) : null}
           <StaffManager staff={data.staff} skills={skills} hours={data.hours} gap={data.gap} today={manilaToday()} needsSkills={trade === "beauty-wellness" && skills.length === 0} />
+          <EquipmentManager equipment={data.equipment} skills={skills.filter((s) => s.key !== "helper")} catering={trade === "catering"} />
         </div>
       )}
     </CustomerShell>

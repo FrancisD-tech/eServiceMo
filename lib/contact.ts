@@ -1,0 +1,1 @@
+export const ADMIN_EMAIL = "eservicemo82@gmail.com";

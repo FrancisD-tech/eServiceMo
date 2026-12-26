@@ -10,7 +10,7 @@ import { PhoneCheck } from "@/components/business/phone-check";
 import { Card, Facts, NextStep, PaymentList, QuoteDetails, RequestDetails, StatusBadge, SurveyDetails, Timeline } from "@/components/bookings/booking-parts";
 import { CustomerShell } from "@/components/customer/customer-shell";
 import { loadBooking } from "@/lib/bookings/data";
-import { formatRef, manilaToday } from "@/lib/bookings/status";
+import { formatRef, isOnHold, manilaToday } from "@/lib/bookings/status";
 import { bookingStyleOf } from "@/lib/trades";
 import { loadBusinessHome } from "@/lib/business/home";
 import { requireOwner } from "@/lib/business/session";
@@ -26,6 +26,7 @@ async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const b = await loadBooking(id, { establishmentId: user.establishmentId });
   if (!b) notFound();
+  const onHold = isOnHold(b.status, !!b.business?.suspended);
   const pending = b.payments.find((p) => p.status === "pending") ?? null;
 
   const catering = b.business?.tradeSlug === "catering";
@@ -76,7 +77,10 @@ async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
         </div>
         <StatusBadge status={b.status} side="business" />
       </div>
-      {catering && b.status === "requested" && !b.needsSiteVisit ? (
+      {onHold ? (
+        <p className="mt-2 max-w-2xl">On hold while your business is suspended, because no payment was sent yet. You can continue when your business is back.</p>
+      ) : catering && b.status === "requested" && !b.needsSiteVisit ? (
+
         <p className="mt-2 max-w-2xl">
           {b.wantsDecor
             ? "New request with decoration. Call the customer about the design, then send the quotation or visit the venue first."
@@ -93,6 +97,7 @@ async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
           <BusinessBookingActions
             bookingId={b.id}
             status={b.status}
+            onHold={onHold}
             needsSiteVisit={b.needsSiteVisit}
             surveyAt={b.surveyAt}
             surveyDone={b.surveyPassed}

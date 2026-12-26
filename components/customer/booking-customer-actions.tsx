@@ -11,6 +11,10 @@ import { PAYMENT_METHODS, validatePaymentFields } from "@/lib/bookings/validatio
 type Props = {
   bookingId: string;
   status: BookingStatus;
+  // the business is suspended and no payment was sent yet
+  onHold: boolean;
+  // the customer's own account is suspended
+  suspended: boolean;
   quoteTotal: number | null;
   downPaymentAmount: number | null;
   quoteExpired: boolean;
@@ -238,12 +242,25 @@ export function CustomerBookingActions(p: Props) {
     </More>
   ) : null;
 
+   if (p.onHold) {
+    return (
+      <div className="space-y-3">
+        <Panel title="On hold">
+          <p>This business is suspended for now, so your booking can&apos;t continue yet. Please don&apos;t send any payment. You can wait, or cancel the booking. We will notify you when the business is back.</p>
+        </Panel>
+        {cancel}
+      </div>
+    );
+  }
+
   if (p.status === "quoted" && p.quoteTotal !== null) {
     return (
       <div className="space-y-3">
         <Panel title="Your quotation is ready">
           {p.quoteExpired ? (
             <p>This quotation has expired. Ask the business for a new one, or decline it.</p>
+            ) : p.suspended ? (
+            <p>You can&apos;t accept it while your account is suspended.</p>
           ) : (
             <AcceptQuote bookingId={p.bookingId} total={p.quoteTotal} down={p.downPaymentAmount ?? 0} />
           )}

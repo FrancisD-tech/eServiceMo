@@ -19,6 +19,8 @@ async function BookPage({ params }: { params: Promise<{ serviceId: string }> }) 
   const [found, home] = await Promise.all([loadServiceForBooking(serviceId), loadCustomerHome(user.id, { includePartners: false })]);
   if (!found) notFound();
   if (home?.verification.status !== "approved") redirect("/profile");
+  // the reason is shown at the top of the home page
+  if (home.profile.suspended) redirect("/dashboard")
   // a business couldn't reach their number: fix it first
   if (home.profile.phoneStatus === "wrong") redirect("/profile#details");
   const { service, business } = found;

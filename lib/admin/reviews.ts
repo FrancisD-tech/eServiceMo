@@ -20,6 +20,9 @@ export type PendingPermit = {
   tradeName: string | null;
   barangay: string | null;
   permitNumber: string | null;
+  // what the owner typed; the admin checks it on the photo
+  expiresOn: string | null;
+  isRenewal: boolean;
   ownerName: string | null;
   ownerEmail: string | null;
   submittedAt: string;
@@ -55,7 +58,7 @@ export async function loadPendingReviews(): Promise<{ ids: PendingId[]; permits:
   if (permitsRes.error) console.error("[admin] pending permits:", permitsRes.error.message);
 
   type IdRow = { id: string; full_name: string | null; email: string | null; phone: string | null; id_type: string; file_path: string; back_file_path: string | null; created_at: string };
-  type PermitRow = { id: string; business_name: string; trade_name: string | null; barangay: string | null; permit_number: string | null; owner_name: string | null; owner_email: string | null; file_path: string; created_at: string };
+  type PermitRow = { id: string; business_name: string; trade_name: string | null; barangay: string | null; permit_number: string | null; owner_name: string | null; owner_email: string | null; file_path: string; created_at: string; expires_on: string | null; is_renewal: boolean };
   const idRows = (idsRes.data ?? []) as IdRow[];
   const permitRows = (permitsRes.data ?? []) as PermitRow[];
 
@@ -86,6 +89,8 @@ export async function loadPendingReviews(): Promise<{ ids: PendingId[]; permits:
       tradeName: r.trade_name,
       barangay: r.barangay,
       permitNumber: r.permit_number,
+      expiresOn: r.expires_on,
+      isRenewal: r.is_renewal,
       ownerName: r.owner_name,
       ownerEmail: r.owner_email,
       submittedAt: r.created_at,

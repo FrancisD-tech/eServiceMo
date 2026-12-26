@@ -25,6 +25,8 @@ async function BookMenuPage({ params }: { params: Promise<{ id: string }> }) {
   // other kinds of business book one service at a time
   if (style !== "menu" && style !== "event") redirect(`/businesses/${biz.id}`);
   if (home?.verification.status !== "approved") redirect("/profile");
+    // the reason is shown at the top of the home page
+  if (home.profile.suspended) redirect("/dashboard");
   // a business couldn't reach their number: fix it first
   if (home.profile.phoneStatus === "wrong") redirect("/profile#details");
 

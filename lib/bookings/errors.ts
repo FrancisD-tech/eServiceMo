@@ -48,7 +48,10 @@ const KNOWN: Record<string, { status: number; message: string; field?: string }>
   charge_answered: { status: 409, message: "This charge was already answered or removed. Refresh the page." },
   charges_waiting: { status: 409, message: "The customer has not answered an extra charge yet. Wait for it or remove it." },
   bad_crew: { status: 409, message: "Someone in this crew is no longer on your staff. Refresh the page." },
+  bad_equipment: { status: 409, message: "Some equipment is no longer on your list. Refresh the page." },
   bad_balance: { status: 400, message: "Pay the full balance.", field: "amount" },
+  business_suspended: { status: 409, message: "This business is suspended, so this can't be done for now. A request with no payment yet can still be cancelled or declined." },
+  account_suspended: { status: 403, message: "Your account is suspended. See the reason on your home page." },
   phone_wrong: { status: 409, message: "A business couldn't reach your mobile number. Update it in Profile, then book again." },
   phone_changed: { status: 409, message: "The customer changed their number. Refresh the page and call the new one." },
 };

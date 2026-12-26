@@ -5,10 +5,13 @@ import { useState } from "react";
 import { PhotoPicker } from "@/components/photo-picker";
 import { FieldError, inputClass, primaryButton, type ApiResult } from "@/components/ui";
 import { ID_MAX_BYTES } from "@/lib/id-types";
+import { checkExpiry } from "@/lib/permits";
 
-export function PermitUploadForm({ permitNumber, submitLabel = "Submit permit" }: { permitNumber: string | null; submitLabel?: string }) {
+// also used for the renewed permit every year
+export function PermitUploadForm({ permitNumber, today, submitLabel = "Submit permit" }: { permitNumber: string | null; today: string; submitLabel?: string }) {
   const router = useRouter();
   const [number, setNumber] = useState(permitNumber ?? "");
+  const [expiresOn, setExpiresOn] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState("");
@@ -19,6 +22,8 @@ export function PermitUploadForm({ permitNumber, submitLabel = "Submit permit" }
     if (busy) return;
     const local: Record<string, string> = {};
     if (number.trim().length < 2) local.permitNumber = "Enter the permit number.";
+    const expiry = checkExpiry(expiresOn, today);
+    if (!expiry.ok) local.expiresOn = expiry.error;
     if (!file) local.file = "Add a photo or PDF of your permit.";
     else if (file.size > ID_MAX_BYTES) local.file = "The file is larger than 4 MB. Take a smaller photo or compress it.";
     setErrors(local);
@@ -29,6 +34,7 @@ export function PermitUploadForm({ permitNumber, submitLabel = "Submit permit" }
     try {
       const body = new FormData();
       body.append("permitNumber", number);
+      body.append("expiresOn", expiresOn);
       body.append("file", file);
       const res = await fetch("/api/business/permit", { method: "POST", body });
       let json: ApiResult | null = null;
@@ -63,6 +69,25 @@ export function PermitUploadForm({ permitNumber, submitLabel = "Submit permit" }
           className={inputClass}
         />
         <FieldError id="permitNumber-error" text={errors.permitNumber} />
+      </div>
+      <div>
+        <label htmlFor="expiresOn" className="text-sm font-medium">
+          Valid until
+        </label>
+        <input
+          id="expiresOn"
+          type="date"
+          min={today}
+          value={expiresOn}
+          onChange={(e) => setExpiresOn(e.target.value)}
+          aria-invalid={errors.expiresOn ? true : undefined}
+          aria-describedby={errors.expiresOn ? "expiresOn-hint expiresOn-error" : "expiresOn-hint"}
+          className={inputClass}
+        />
+        <p id="expiresOn-hint" className="mt-1 text-sm">
+          The expiry date printed on the permit. For most permits it is December 31.
+        </p>
+        <FieldError id="expiresOn-error" text={errors.expiresOn} />
       </div>
       <PhotoPicker
         id="permit-file"

@@ -5,8 +5,10 @@
 //    their hours, on leave, or on another job (travel time included).
 // 2. Rank the rest: best skill first, then fewer jobs that week, then nearer.
 // 3. If a spot stays empty, look for the next time everyone needed is free.
+// The equipment check is in lib/equipment.ts.
 import { straightKm, timeSlots } from "@/lib/bookings/policies";
 import { formatTime12 } from "@/lib/bookings/status";
+import { enoughEquipment, equipmentProblem, type Equipment } from "@/lib/equipment";
 import type { Pin } from "@/lib/geo";
 import type { Spot, Workflow } from "@/lib/workflow/types";
 
@@ -25,12 +27,15 @@ export type StaffMember = {
   leaves: Leave[];
 };
 
-// a job with a date, and who is on it
-export type CrewJob = { id: string; refNo: number; name: string; status: string; at: string; minutes: number; pin: Pin | null; staffIds: string[] };
+// a job with a date, who is on it, and what they bring (equipment id -> how many)
+export type CrewJob = { id: string; refNo: number; name: string; status: string; at: string; minutes: number; pin: Pin | null; staffIds: string[]; equipment: Record<string, number> };
 
 export type StaffData = {
   staff: StaffMember[];
   jobs: CrewJob[];
+  equipment: Equipment[];
+  // when this was loaded
+  now: string;
   // minutes between two jobs
   gap: number;
   businessPin: Pin | null;
@@ -38,7 +43,7 @@ export type StaffData = {
 };
 
 // the job we need a crew for
-export type JobNeeds = { bookingId: string; minutes: number; pin: Pin | null; spots: Spot[]; share: Workflow["share"] };
+export type JobNeeds = { bookingId: string; minutes: number; pin: Pin | null; guests: number | null; spots: Spot[]; share: Workflow["share"] };
 
 export type Problem = { kind: "gone" | "leave" | "day" | "hours" | "busy"; text: string };
 
@@ -238,7 +243,7 @@ export function optionsFor(spot: Spot, atMs: number, need: JobNeeds, d: StaffDat
     .map(({ c, ok, text }) => ({ staff: c.staff, ok, text }));
 }
 
-// The next time every spot can be filled, within 30 days. Follows the business hours.
+// The next time every spot can be filled and the equipment is free, within 30 days. Follows the business hours.
 export function nextFreeTime(afterMs: number, need: JobNeeds, d: StaffData): number | null {
   // someone must have each skill, or no date will help
   const active = d.staff.filter((s) => s.isActive);
@@ -252,7 +257,7 @@ export function nextFreeTime(afterMs: number, need: JobNeeds, d: StaffData): num
     if (!d.hours.workingDays.includes(weekday(date))) continue;
     for (const slot of slots) {
       const t = toMs(date, slot);
-      if (t > afterMs && suggestCrew(t, need, data).every((s) => s.pick)) return t;
+      if (t > afterMs && enoughEquipment(t, need, data) && suggestCrew(t, need, data).every((s) => s.pick)) return t;
     }
   }
   return null;
@@ -261,11 +266,15 @@ export function nextFreeTime(afterMs: number, need: JobNeeds, d: StaffData): num
 // For the Jobs and Staff pages: what is wrong with a job's saved crew.
 // Day off and hours are left out: the owner may have asked them to come in.
 export function crewProblems(job: CrewJob, d: StaffData): string[] {
-  return job.staffIds.flatMap((id) => {
+  const at = new Date(job.at).getTime();
+  const need = { bookingId: job.id, minutes: job.minutes };
+  const crew = job.staffIds.flatMap((id) => {
     const s = d.staff.find((x) => x.id === id);
     if (!s) return [];
-    return problemsOf(s, new Date(job.at).getTime(), { bookingId: job.id, minutes: job.minutes }, d)
+    return problemsOf(s, at, need, d)
       .filter((p) => p.kind === "leave" || p.kind === "gone" || p.kind === "busy")
       .map((p) => `${s.name}: ${p.text}`);
   });
+  const equipment = d.equipment.flatMap((e) => (job.equipment[e.id] ? (equipmentProblem(e, job.equipment[e.id], at, need, d) ?? []) : []));
+  return [...crew, ...equipment];
 }

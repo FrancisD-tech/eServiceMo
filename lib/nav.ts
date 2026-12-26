@@ -1,3 +1,6 @@
+// Links for the top bar and the phone tab bar, per role. Plain data, so both
+// server pages and browser components can use it.
+
 export type NavItem = { href: string; label: string; icon: string };
 
 // SVG path data for the tab icons.
@@ -9,6 +12,7 @@ export const ICONS = {
   list: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
   check: "M4 12.5l5 5L20 6",
   rules: "M7 3h7l5 5v13H7zM14 3v5h5M10 12h6M10 16h6",
+  shop: "M4 9l1.5-5h13L20 9M4 9h16M5 9v11h14V9M10 20v-6h4v6",
 };
 
 export const CUSTOMER_NAV: NavItem[] = [
@@ -26,4 +30,9 @@ export const BUSINESS_NAV: NavItem[] = [
   { href: "/business/policies", label: "Policies", icon: ICONS.rules },
 ];
 
-export const ADMIN_NAV: NavItem[] = [{ href: "/admin", label: "Reviews", icon: ICONS.check }];
+export const ADMIN_NAV: NavItem[] = [
+  { href: "/admin", label: "Reviews", icon: ICONS.check },
+  { href: "/admin/customers", label: "Customers", icon: ICONS.people },
+  { href: "/admin/businesses", label: "Businesses", icon: ICONS.shop },
+  //{ href: "/admin/permits", label: "Permits", icon: ICONS.rules },
+];

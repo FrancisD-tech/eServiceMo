@@ -6,8 +6,9 @@ import { useMemo, useState } from "react";
 import { TradeIcon } from "@/components/customer/trade-icon";
 import { ALL_TRADES_INFO, TRADE_INFO, type TradeInfo } from "@/lib/customer/trade-info";
 import { TRADES } from "@/lib/trades";
+import { BusinessLogo } from "@/components/business-logo";
 
-export type Partner = { id: string; name: string; barangay: string | null; tradeSlug: string | null };
+export type Partner = { id: string; name: string; barangay: string | null; tradeSlug: string | null; logoPath: string | null };
 
 const ALL = "all";
 
@@ -186,9 +187,7 @@ export function ServiceBrowser({ partners, canBook }: { partners: Partner[]; can
           {shown.map((p) => (
             <li key={p.id} className="flex flex-col rounded-xl border border-[var(--rule)] bg-white p-4">
               <div className="flex items-start gap-3">
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[var(--carbon)] text-[var(--ink)]">
-                  <TradeIcon slug={p.tradeSlug ?? ""} className="h-6 w-6" />
-                </span>
+                <BusinessLogo path={p.logoPath} tradeSlug={p.tradeSlug} className="h-14 w-14 rounded-xl border border-[var(--rule)]" />
                 <div className="min-w-0">
                   <p className="truncate text-lg font-semibold">{p.name}</p>
                   <p className="text-sm">{tradeName(p.tradeSlug)}</p>

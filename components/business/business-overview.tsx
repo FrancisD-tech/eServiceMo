@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { DetailsForm } from "@/components/business/details-form";
-import { PermitUploadForm } from "@/components/business/permit-upload-form";
+import { LogoForm } from "@/components/business/logo-form";
+import { PermitCard } from "@/components/business/permit-card";
+import { BusinessLogo } from "@/components/business-logo";
 import { primaryButton } from "@/components/ui";
 import { formatBarangayLabel } from "@/lib/locations";
 import { formatPeso } from "@/lib/business/format";
@@ -28,15 +30,20 @@ export function BusinessBand({ data }: { data: BusinessHomeData }) {
   const live = e.status === "approved";
   return (
     <div className="mx-auto max-w-5xl px-4 pb-8 pt-6 sm:px-6 sm:pb-10 sm:pt-8">
-      <p className="text-white/80">{e.tradeName ?? "Business"}</p>
-      <h1 className="mt-1 text-3xl font-bold tracking-tight sm:text-5xl">{e.name}</h1>
+      <div className="flex items-center gap-4 sm:gap-5">
+        <BusinessLogo path={e.logoPath} tradeSlug={e.tradeSlug} className="h-16 w-16 rounded-2xl sm:h-20 sm:w-20" />
+        <div className="min-w-0">
+          <p className="text-white/80">{e.tradeName ?? "Business"}</p>
+          <h1 className="text-3xl font-bold tracking-tight [overflow-wrap:anywhere] sm:text-5xl">{e.name}</h1>
+        </div>
+      </div>
       <p
         className={`mt-4 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-semibold ${
-          live ? "bg-[var(--teal)] text-white" : "bg-[var(--carbon)] text-[var(--ink)]"
+          e.suspended ? "bg-white text-[var(--danger)]" : live ? "bg-[var(--teal)] text-white" : "bg-[var(--carbon)] text-[var(--ink)]"
         }`}
       >
-        <span aria-hidden="true" className={`h-2 w-2 rounded-full ${live ? "bg-[var(--carbon)]" : "bg-[var(--ink)]"}`} />
-        {live ? "Live: customers can see your business" : "Not live yet: waiting for approval"}
+        <span aria-hidden="true" className={`h-2 w-2 rounded-full ${e.suspended ? "bg-[var(--danger)]" : live ? "bg-[var(--carbon)]" : "bg-[var(--ink)]"}`} />
+        {e.suspended ? "Suspended: hidden from customers" : live ? "Live: customers can see your business" : "Not live yet: waiting for approval"}
       </p>
     </div>
   );
@@ -95,37 +102,7 @@ export function BusinessOverview({ data }: { data: BusinessHomeData }) {
         ) : null}
 
         <Card title="Business permit" id="permit">
-          {permit.status === "approved" ? (
-            <p className="flex items-start gap-2">
-              <svg aria-hidden="true" viewBox="0 0 20 20" className="mt-0.5 h-5 w-5 shrink-0 text-[var(--teal)]" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M4 10.5l4 4 8-9" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              <span>
-                Permit {e.permitNumber ? <span className="font-semibold">{e.permitNumber}</span> : null} approved.
-              </span>
-            </p>
-          ) : permit.status === "pending" ? (
-            <div className="rounded-lg border border-[#d9b94a] bg-[var(--carbon)] p-4">
-              <p className="font-semibold">Your permit is being checked</p>
-              <p className="mt-1">Sent on {formatDate(permit.submittedAt)}. You&apos;ll see the result here.</p>
-            </div>
-          ) : (
-            <>
-              {permit.status === "rejected" ? (
-                <div className="rounded-lg border border-[#e3a9a3] bg-[var(--pink)] p-4">
-                  <p className="font-semibold">Your permit was not accepted</p>
-                  {permit.reviewNotes ? (
-                    <p className="mt-1">
-                      <span className="font-medium">Reason:</span> {permit.reviewNotes}
-                    </p>
-                  ) : null}
-                </div>
-              ) : (
-                <p>Upload your Mayor&apos;s or business permit so the administrator can approve your business.</p>
-              )}
-              <PermitUploadForm permitNumber={e.permitNumber} submitLabel={permit.status === "rejected" ? "Submit again" : "Submit permit"} />
-            </>
-          )}
+          <PermitCard permit={permit} permitNumber={e.permitNumber} />
         </Card>
 
         <Card title="Business details" id="details">
@@ -133,6 +110,7 @@ export function BusinessOverview({ data }: { data: BusinessHomeData }) {
             {e.name} · {e.tradeName}
             {e.barangay ? ` · ${formatBarangayLabel(e.barangay)}` : ""}
           </p>
+          <LogoForm path={e.logoPath} tradeSlug={e.tradeSlug} />
           <DetailsForm description={e.description} phone={e.phone} barangay={e.barangay} address={e.address} />
         </Card>
       </div>
@@ -156,14 +134,12 @@ export function BusinessOverview({ data }: { data: BusinessHomeData }) {
             {services.length === 0 ? "Add services" : "Manage services"}
           </Link>
         </Card>
-        <section aria-labelledby="next-h" className="rounded-xl border border-dashed border-[var(--rule)] bg-white p-5">
-          <h2 id="next-h" className="font-semibold">
-            Coming next
-          </h2>
-          <p className="mt-1 text-sm">
-            Crews, equipment and the booking queue with crew recommendations will appear here.
-          </p>
-        </section>
+        <Card title="Bookings" id="bookings-summary">
+          <p>Customer requests, quotations and down payments are in the Bookings tab, oldest request first.</p>
+          <Link href="/business/bookings" className={`${primaryButton} mt-4 w-full`}>
+            Open bookings
+          </Link>
+        </Card>
       </aside>
     </div>
   );

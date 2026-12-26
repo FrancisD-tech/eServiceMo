@@ -37,6 +37,11 @@ const CUSTOMER: Record<string, string> = {
   charge_removed: "An extra charge was removed",
   bill_sent: "Your final bill is ready",
   job_completed: "Finished and fully paid. Thank you",
+  account_suspended: "Your account is suspended. See how to come back",
+  review_refused: "Not yet. Please read the answer to your request",
+  account_restored: "Your account is active again",
+  booking_on_hold: "On hold: this business is suspended. You can wait or cancel",
+  booking_resumed: "The business is back. Your booking can continue",
 };
 
 const OWNER: Record<string, string> = {
@@ -53,11 +58,21 @@ const OWNER: Record<string, string> = {
   date_refused: "The customer can't on the new date",
   charge_agreed: "The customer agreed to the extra charge",
   charge_refused: "The customer refused the extra charge",
+  account_suspended: "Your business is suspended. See how to come back",
+  review_refused: "Not yet. Please read the answer to your request",
+  permit_expiring: "Your business permit expires soon. Please renew it",
+  permit_expired: "Your business permit has expired. Upload the renewed one",
+  permit_overdue: "Your renewal is late. Your business may be suspended",
+  account_restored: "Your business is active again. Customers can book you",
 };
 
 const ADMIN: Record<string, string> = {
   id_waiting: "New customer ID to check",
   permit_waiting: "New business permit to check",
+  permit_expiring: "A business permit expires soon",
+  permit_expired: "A business permit has expired",
+  permit_overdue: "Permit not renewed in time. Please check",
+  review_asked: "A suspended account asks to come back",
 };
 
 export function notificationTitle(role: string, kind: string): string {

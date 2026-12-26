@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AccountNotice } from "@/components/account-notice";
 import { AccountMenu } from "@/components/customer/account-menu";
 import { CustomerTabBar, CustomerTopNav } from "@/components/customer/customer-nav";
 import { NotificationBell } from "@/components/notification-bell";
@@ -24,6 +25,7 @@ export function CustomerShell({
   navItems = CUSTOMER_NAV,
   profileHref = "/profile",
   profileLabel,
+  notice = true,
 }: {
   name: string | null;
   email: string | null;
@@ -36,6 +38,8 @@ export function CustomerShell({
   navItems?: NavItem[];
   profileHref?: string | null;
   profileLabel?: string;
+  /** The suspended or permit notice at the top. Off on the page that explains it. */
+  notice?: boolean;
 }) {
   return (
     <BrandRoot>
@@ -77,7 +81,10 @@ export function CustomerShell({
         </header>
         {band}
       </div>
-      <main className="mx-auto max-w-5xl px-4 pb-28 pt-6 sm:px-6 md:pb-16">{children}</main>
+      <main className="mx-auto max-w-5xl px-4 pb-28 pt-6 sm:px-6 md:pb-16">
+        {notice ? <AccountNotice /> : null}
+        {children}
+      </main>
       <CustomerTabBar items={navItems} />
     </BrandRoot>
   );

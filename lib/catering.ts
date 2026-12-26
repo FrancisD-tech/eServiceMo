@@ -16,7 +16,6 @@ export const DISH_CATEGORIES = ["Lechon", "Pork", "Chicken", "Beef", "Fish and s
 export const ADDON_PRESETS: { name: string; priceUnit: PriceUnit; role: AddonRole | null; description: string }[] = [
   { name: "Serving crew", priceUnit: "fixed", role: "crew", description: "Staff serve the food and stay until the event ends." },
   { name: "Venue decoration", priceUnit: "fixed", role: "decor", description: "" },
-  { name: "Tables and chairs", priceUnit: "per_guest", role: null, description: "" },
 ];
 
 // "What's the occasion?" The decorator uses it as the theme to start from.

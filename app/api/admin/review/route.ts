@@ -1,10 +1,13 @@
 import { failure, readJson, success } from "@/lib/http";
 import { getCurrentUser } from "@/lib/auth/service";
+import { manilaToday } from "@/lib/bookings/status";
+import { checkExpiry } from "@/lib/permits";
 import { createClient } from "@/lib/supabase/server";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// POST /api/admin/review   { kind: "id" | "permit", id, decision: "approved" | "rejected", notes? }
+// POST /api/admin/review   { kind: "id" | "permit", id, decision: "approved" | "rejected", notes?, expiresOn? }
+// expiresOn is needed to approve a permit
 export async function POST(request: Request) {
   const parsed = await readJson(request);
   if (!parsed.ok) return parsed.response;
@@ -30,11 +33,17 @@ export async function POST(request: Request) {
     });
   }
 
+  const expiry = kind === "permit" && decision === "approved" ? checkExpiry(b.expiresOn, manilaToday()) : null;
+  if (expiry && !expiry.ok) {
+    return failure(400, "validation_failed", "Please fix the highlighted fields.", { expiresOn: expiry.error });
+  }
+
   const supabase = await createClient();
   const { error } = await supabase.rpc(kind === "id" ? "admin_review_id" : "admin_review_permit", {
     p_id: id,
     p_decision: decision,
     p_notes: notes || null,
+    ...(expiry?.ok ? { p_expires_on: expiry.value } : {}),
   });
   if (error) {
     if (error.message === "not_pending") {

@@ -5,6 +5,7 @@ import { CustomerShell } from "@/components/customer/customer-shell";
 import { loadPendingReviews } from "@/lib/admin/reviews";
 import { requireAdmin } from "@/lib/business/session";
 import { formatBarangayLabel } from "@/lib/locations";
+import { manilaToday } from "@/lib/bookings/status";
 
 export const metadata = { title: "Reviews | eServiceMo" };
 
@@ -80,6 +81,7 @@ async function Reviews() {
                 <li key={p.id} className="rounded-xl border border-[var(--rule)] bg-white p-5">
                   <p className="text-lg font-semibold">{p.businessName}</p>
                   <p className="text-sm">
+                    {p.isRenewal ? "Renewed permit · " : ""}
                     {p.tradeName}
                     {p.barangay ? ` · ${formatBarangayLabel(p.barangay)}` : ""}
                   </p>
@@ -94,7 +96,7 @@ async function Reviews() {
                   <div className="mt-3 max-w-xs">
                     <FilePreview url={p.fileUrl} label="Permit" isPdf={p.isPdf} />
                   </div>
-                  <ReviewActions kind="permit" id={p.id} label={`the permit of ${p.businessName}`} />
+                  <ReviewActions kind="permit" id={p.id} label={`the permit of ${p.businessName}`} expiresOn={p.expiresOn} today={manilaToday()} />
                 </li>
               ))}
             </ul>

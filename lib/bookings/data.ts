@@ -5,8 +5,6 @@ import { POLICY_COLUMNS, policiesFromRow, type Policies } from "@/lib/bookings/p
 import { isBookingStatus, type BookingStatus } from "@/lib/bookings/status";
 import { isPhoneStatus, type PhoneStatus } from "@/lib/phone";
 
-// Server-only loaders for the booking pages. They read with the signed-in
-// person's session, so the database rules decide what each person sees.
 
 const LINK_SECONDS = 10 * 60;
 
@@ -24,6 +22,7 @@ export type BusinessPublic = {
   phone: string | null;
   tradeSlug: string | null;
   tradeName: string | null;
+  logoPath: string | null;
   pin: { lat: number; lng: number } | null;
   policies: Policies;
   services: Service[];
@@ -32,6 +31,7 @@ export type BusinessPublic = {
 type EstRow = {
   id: string;
   name: string;
+  logo_path: string | null;
   description: string | null;
   barangay: string | null;
   address: string | null;
@@ -48,9 +48,10 @@ export async function loadBusinessPublic(establishmentId: string): Promise<Busin
   const [estRes, polRes, svcRes] = await Promise.all([
     supabase
       .from("establishments")
-      .select("id, name, description, barangay, address, phone, latitude, longitude, trade:service_trades(slug, name)")
+      .select("id, name, logo_path, description, barangay, address, phone, latitude, longitude, trade:service_trades(slug, name)")
       .eq("id", establishmentId)
       .eq("status", "approved")
+      .is("suspended_at", null)
       .maybeSingle(),
     supabase.from("establishment_policies").select(POLICY_COLUMNS).eq("establishment_id", establishmentId).maybeSingle(),
     supabase
@@ -75,6 +76,7 @@ export async function loadBusinessPublic(establishmentId: string): Promise<Busin
     phone: e.phone,
     tradeSlug: trade?.slug ?? null,
     tradeName: trade?.name ?? null,
+    logoPath: e.logo_path,
     pin: typeof e.latitude === "number" && typeof e.longitude === "number" ? { lat: e.latitude, lng: e.longitude } : null,
     policies: policiesFromRow(polRes.data),
     services: ((svcRes.data ?? []) as ServiceRow[]).map(toService),
@@ -271,7 +273,7 @@ export type BookingDetail = BookingListItem & {
   downPaymentAmount: number | null;
   declineReason: string | null;
   cancelReason: string | null;
-  business: { id: string; name: string; phone: string | null; barangay: string | null; address: string | null; tradeSlug: string | null } | null;
+  business: { id: string; name: string; phone: string | null; barangay: string | null; address: string | null; tradeSlug: string | null; suspended: boolean } | null;
   policies: Policies;
   events: { id: number; kind: string; note: string | null; createdAt: string }[];
   payments: BookingPayment[];
@@ -282,7 +284,7 @@ const DETAIL_COLUMNS = `${LIST_COLUMNS}, customer_id, customer_phone, establishm
   wants_crew, wants_decor, decor_notes, scheduled_at, offer_at, offer_note, checklist, final_total,
   details, site_notes, job_details, photo_paths, survey_at, survey_note, quote_items, quote_note, quote_duration_minutes,
   quote_valid_until, quoted_at, down_payment_percent, down_payment_amount, decline_reason, cancel_reason,
-  establishment:establishments(id, name, phone, barangay, address, trade:service_trades(slug))`;
+  establishment:establishments(id, name, phone, barangay, address, suspended_at, trade:service_trades(slug))`;
 
 type DetailRow = Omit<ListRow, "establishment"> & {
   customer_id: string;
@@ -323,7 +325,7 @@ type DetailRow = Omit<ListRow, "establishment"> & {
   down_payment_amount: number | string | null;
   decline_reason: string | null;
   cancel_reason: string | null;
-  establishment: One<{ id: string; name: string; phone: string | null; barangay: string | null; address: string | null; trade: One<{ slug: string }> }>;
+  establishment: One<{ id: string; name: string; phone: string | null; barangay: string | null; address: string | null; suspended_at: string | null; trade: One<{ slug: string }> }>;
 };
 
 async function signed(paths: string[]): Promise<Map<string, string>> {
@@ -471,7 +473,7 @@ export async function loadBooking(
     declineReason: r.decline_reason,
     cancelReason: r.cancel_reason,
     business: est
-      ? { id: est.id, name: est.name, phone: est.phone, barangay: est.barangay, address: est.address, tradeSlug: one(est.trade)?.slug ?? null }
+      ? { id: est.id, name: est.name, phone: est.phone, barangay: est.barangay, address: est.address, tradeSlug: one(est.trade)?.slug ?? null, suspended: !!est.suspended_at }
       : null,
     policies: policiesFromRow(polRes.data),
     events: ((eventsRes.data ?? []) as { id: number; kind: string; note: string | null; created_at: string }[]).map((e) => ({

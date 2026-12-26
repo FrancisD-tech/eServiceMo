@@ -13,6 +13,7 @@ export type CustomerHomeData = {
     phone: string | null;
     // set by businesses after they call (migration 012)
     phoneStatus: PhoneStatus;
+    suspended: boolean;
     barangay: string | null;
     addressLine: string | null;
     municipality: string | null;
@@ -25,7 +26,7 @@ export type CustomerHomeData = {
     submittedAt: string | null;
     reviewNotes: string | null;
   };
-  partners: { id: string; name: string; barangay: string | null; tradeSlug: string | null }[];
+  partners: { id: string; name: string; barangay: string | null; tradeSlug: string | null; logoPath: string | null }[];
   partnersError: boolean;
   /** Latest 3 bookings (home page only). */
   recentBookings: BookingListItem[];
@@ -42,7 +43,7 @@ export async function loadCustomerHome(
   const [profileRes, verificationRes, partnersRes, bookingsRes] = await Promise.all([
     supabase
       .from("profiles")
-      .select("full_name, phone, phone_status, barangay, address_line, municipality, province, latitude, longitude")
+      .select("full_name, phone, phone_status, barangay, address_line, municipality, province, latitude, longitude, suspended_at")
       .eq("id", userId)
       .maybeSingle(),
     supabase
@@ -56,8 +57,9 @@ export async function loadCustomerHome(
     includePartners
       ? supabase
           .from("establishments")
-          .select("id, name, barangay, trade:service_trades(slug)")
+          .select("id, name, barangay, logo_path, trade:service_trades(slug)")
           .eq("status", "approved")
+          .is("suspended_at", null)
           .order("name")
       : Promise.resolve({ data: [], error: null }),
     includePartners ? listCustomerBookings(userId, 3) : Promise.resolve({ items: [], error: false }),
@@ -80,6 +82,7 @@ export async function loadCustomerHome(
       fullName: profileRes.data.full_name,
       phone: profileRes.data.phone,
       phoneStatus: isPhoneStatus(profileRes.data.phone_status) ? profileRes.data.phone_status : "unconfirmed",
+      suspended: !!profileRes.data.suspended_at,
       barangay: profileRes.data.barangay,
       addressLine: profileRes.data.address_line,
       municipality: profileRes.data.municipality,
@@ -98,7 +101,7 @@ export async function loadCustomerHome(
     partners: (partnersRes.data ?? []).map((row) => {
       const trade = row.trade as TradeEmbed;
       const slug = Array.isArray(trade) ? trade[0]?.slug ?? null : trade?.slug ?? null;
-      return { id: row.id, name: row.name, barangay: row.barangay, tradeSlug: slug };
+      return { id: row.id, name: row.name, barangay: row.barangay, tradeSlug: slug, logoPath: row.logo_path };
     }),
     partnersError: !!partnersRes.error,
     recentBookings: bookingsRes.items,

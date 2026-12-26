@@ -8,7 +8,8 @@ import { CustomerBookingActions } from "@/components/customer/booking-customer-a
 import { JobAnswers } from "@/components/customer/job-answers";
 import { CustomerShell } from "@/components/customer/customer-shell";
 import { loadBooking } from "@/lib/bookings/data";
-import { formatRef, manilaToday } from "@/lib/bookings/status";
+import { formatRef, isOnHold, manilaToday } from "@/lib/bookings/status";
+import { loadCustomerHome } from "@/lib/customer/home";
 import { requireCustomer } from "@/lib/customer/session";
 import { formatBarangayLabel } from "@/lib/locations";
 
@@ -17,8 +18,9 @@ export const metadata = { title: "Booking | eServiceMo" };
 async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireCustomer();
   const { id } = await params;
-  const b = await loadBooking(id, { customerId: user.id });
+  const [b, home] = await Promise.all([loadBooking(id, { customerId: user.id }), loadCustomerHome(user.id, { includePartners: false })]);
   if (!b) notFound();
+  const onHold = isOnHold(b.status, !!b.business?.suspended);
   const lastRejected = [...b.payments].reverse().find((p) => p.status === "rejected") ?? null;
 
   return (
@@ -34,13 +36,15 @@ async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
         </div>
         <StatusBadge status={b.status} side="customer" />
       </div>
-      <NextStep status={b.status} side="customer" />
+      {onHold ? null : <NextStep status={b.status} side="customer" />}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
         <div className="space-y-6">
           <CustomerBookingActions
             bookingId={b.id}
             status={b.status}
+            onHold={onHold}
+            suspended={!!home?.profile.suspended}
             quoteTotal={b.quoteTotal}
             downPaymentAmount={b.downPaymentAmount}
             quoteExpired={!!b.quoteValidUntil && b.quoteValidUntil < manilaToday()}
@@ -65,9 +69,14 @@ async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
                 rows={[
                   [
                     "Name",
-                    <Link key="n" href={`/businesses/${b.business.id}`} className="font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[var(--teal)]">
-                      {b.business.name}
-                    </Link>,
+                    // a suspended business has no page
+                    b.business.suspended ? (
+                      b.business.name
+                    ) : (
+                      <Link key="n" href={`/businesses/${b.business.id}`} className="font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[var(--teal)]">
+                        {b.business.name}
+                      </Link>
+                    ),
                   ],
                   ...(b.business.phone
                     ? ([

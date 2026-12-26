@@ -10,6 +10,8 @@ import { formatDateTime, type BookingStatus } from "@/lib/bookings/status";
 type Props = {
   bookingId: string;
   status: BookingStatus;
+  // the business is suspended and no payment was sent yet
+  onHold: boolean;
   needsSiteVisit: boolean;
   surveyAt: string | null;
   surveyDone: boolean;
@@ -365,6 +367,9 @@ export function BusinessBookingActions(p: Props) {
       />
     </More>
   );
+
+  // suspended: no quotation or visit, but it can still be declined
+  if (p.onHold) return p.status === "awaiting_down_payment" ? null : declineForm;
 
   if (p.status === "requested" || p.status === "survey_scheduled") {
     const visitFirst = p.needsSiteVisit && !p.surveyDone;

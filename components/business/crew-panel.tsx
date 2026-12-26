@@ -7,6 +7,7 @@ import { inputClass, primaryButton, secondaryButton, sendJson } from "@/componen
 import type { CrewMember } from "@/lib/bookings/data";
 import { formatDateTime } from "@/lib/bookings/status";
 import { candidates, manila, nextFreeTime, optionsFor, problemsOf, suggestCrew, type JobNeeds, type StaffData } from "@/lib/dss";
+import { equipmentProblem, freeAt, suggestEquipment } from "@/lib/equipment";
 import { byPerson } from "@/lib/workflow";
 import type { Skill, Spot } from "@/lib/workflow/types";
 
@@ -17,8 +18,9 @@ export function CrewPreview({ need, data, atMs, nowMs, onUse }: { need: JobNeeds
   const hasStaff = data.staff.some((s) => s.isActive);
   const ready = Number.isFinite(atMs) && atMs > nowMs && hasStaff;
   const crew = useMemo(() => (ready ? suggestCrew(atMs, need, data) : []), [ready, atMs, need, data]);
-  const missing = crew.filter((c) => !c.pick);
-  const next = useMemo(() => (missing.length ? nextFreeTime(atMs, need, data) : null), [missing.length, atMs, need, data]);
+  const equipment = useMemo(() => (ready ? suggestEquipment(atMs, need, data).filter((e) => e.problem) : []), [ready, atMs, need, data]);
+  const bad = crew.some((c) => !c.pick) || equipment.length > 0;
+  const next = useMemo(() => (bad ? nextFreeTime(atMs, need, data) : null), [bad, atMs, need, data]);
 
   if (!hasStaff) {
     return (
@@ -32,12 +34,17 @@ export function CrewPreview({ need, data, atMs, nowMs, onUse }: { need: JobNeeds
   }
   if (!ready) return null;
   return (
-    <div role="status" className={`rounded-lg p-3 text-sm ${missing.length ? "border border-[var(--ink)] bg-[var(--carbon)]" : "bg-[var(--glass)]"}`}>
-      <p className="font-medium">{missing.length ? "Not enough staff at this time" : "Your staff can do this"}</p>
+    <div role="status" className={`rounded-lg p-3 text-sm ${bad ? "border border-[var(--ink)] bg-[var(--carbon)]" : "bg-[var(--glass)]"}`}>
+      <p className="font-medium">{crew.some((c) => !c.pick) ? "Not enough staff at this time" : bad ? "Not enough equipment at this time" : "Your staff can do this"}</p>
       <ul>
         {crew.map((c) => (
           <li key={c.spot.label} className="[overflow-wrap:anywhere]">
             {c.spot.label}: {c.pick ? c.pick.staff.name : c.why.toLowerCase()}
+          </li>
+        ))}
+        {equipment.map((e) => (
+          <li key={e.item.id} className="[overflow-wrap:anywhere]">
+            {e.problem}
           </li>
         ))}
       </ul>
@@ -82,11 +89,21 @@ export function CrewPanel({ need, data, at, now, saved, skills }: { need: JobNee
   const [mustConfirm, setMustConfirm] = useState(false);
   const [addPart, setAddPart] = useState(skills[0]?.label ?? EXTRA.label);
 
-  const short = suggestion.some((s) => !s.pick);
+  // equipment: what was saved, or what the system suggests
+  const savedEquipment = data.jobs.find((j) => j.id === need.bookingId)?.equipment ?? {};
+  const wanted = useMemo(() => suggestEquipment(atMs, need, data), [atMs, need, data]);
+  const [items, setItems] = useState<{ id: string; quantity: string }[]>(() =>
+    Object.keys(savedEquipment).length ? Object.entries(savedEquipment).map(([id, n]) => ({ id, quantity: String(n) })) : wanted.map((w) => ({ id: w.item.id, quantity: String(w.quantity) }))
+  );
+  const usable = data.equipment.filter((e) => e.isActive);
+  const notAdded = usable.filter((e) => !items.some((x) => x.id === e.id));
+  const [addItem, setAddItem] = useState("");
+
+  const short = suggestion.some((s) => !s.pick) || wanted.some((w) => w.problem);
   const next = useMemo(() => (short ? nextFreeTime(Math.max(atMs, new Date(now).getTime()), need, data) : null), [short, atMs, now, need, data]);
   const everyone = useMemo(() => candidates(atMs, need, data), [atMs, need, data]);
 
-  if (!data.staff.some((s) => s.isActive)) {
+  if (!data.staff.some((s) => s.isActive) && !usable.length) {
     return (
       <section aria-label="Crew" className="rounded-xl border border-dashed border-[var(--rule)] bg-white p-5">
         <h2 className="text-lg font-bold tracking-tight">Crew</h2>
@@ -105,13 +122,22 @@ export function CrewPanel({ need, data, at, now, saved, skills }: { need: JobNee
     const s = staffOf(id);
     return s ? problemsOf(s, atMs, need, data) : [];
   };
-  const hasTrouble = rows.some((r) => r.staffId && troubles(r.staffId).length);
+  const itemTrouble = (id: string, quantity: number) => {
+    const item = data.equipment.find((e) => e.id === id);
+    return item ? equipmentProblem(item, quantity, atMs, need, data) : null;
+  };
+  const crewTrouble = rows.some((r) => r.staffId && troubles(r.staffId).length);
+  const hasTrouble = crewTrouble || (editing ? items.some((x) => itemTrouble(x.id, Number(x.quantity) || 0)) : Object.entries(savedEquipment).some(([id, n]) => itemTrouble(id, n)));
 
   async function save(list: Row[], anyway: boolean) {
     setSending(true);
     setError("");
     const crew = list.filter((r) => r.staffId).map((r) => ({ staffId: r.staffId, label: r.label }));
-    const { json } = await sendJson("POST", `/api/business/bookings/${need.bookingId}/crew`, { crew, anyway });
+    // replacing one worker keeps the saved equipment as it is
+    const bring = editing ? items : Object.entries(savedEquipment).map(([id, n]) => ({ id, quantity: String(n) }));
+    // 0 or empty = not needed; removed equipment is dropped
+    const equipment = bring.filter((x) => x.quantity.trim() && Number(x.quantity) !== 0 && usable.some((e) => e.id === x.id)).map((x) => ({ id: x.id, quantity: Number(x.quantity) }));
+    const { json } = await sendJson("POST", `/api/business/bookings/${need.bookingId}/crew`, { crew, equipment, anyway });
     setSending(false);
     if (json?.ok) {
       // close the form together with the fresh data, so the old crew never shows
@@ -140,16 +166,18 @@ export function CrewPanel({ need, data, at, now, saved, skills }: { need: JobNee
 
   const freeAgain = next ? (
     <p className="text-sm">
-      The next time everyone needed is free: <strong>{formatDateTime(new Date(next).toISOString())}</strong>. You can offer it to the customer with &quot;Move the date&quot;.
+      The next time {usable.length ? "everything needed" : "everyone needed"} is free: <strong>{formatDateTime(new Date(next).toISOString())}</strong>. You can offer it to the customer with &quot;Move the date&quot;.
     </p>
   ) : null;
+
+  const title = usable.length ? "Crew and equipment" : "Crew";
 
   // ---------- saved crew ----------
   if (!editing) {
     const missing = need.spots.filter((s) => !saved.some((c) => c.label === s.label));
     return (
       <section aria-label="Crew" className={`rounded-xl border bg-white p-5 ${hasTrouble ? "border-[var(--danger)]" : "border-[var(--rule)]"}`}>
-        <h2 className="text-lg font-bold tracking-tight">Crew</h2>
+        <h2 className="text-lg font-bold tracking-tight">{title}</h2>
         <div className="mt-3 space-y-3">
           {alert}
           <ul className="space-y-3">
@@ -179,6 +207,25 @@ export function CrewPanel({ need, data, at, now, saved, skills }: { need: JobNee
             })}
           </ul>
           {missing.length ? <p className="text-sm font-medium">Still needed: {missing.map((m) => m.label).join(", ")}</p> : null}
+          {Object.keys(savedEquipment).length ? (
+            <ul className="space-y-1 border-t border-[var(--rule)] pt-3">
+              {Object.entries(savedEquipment).map(([id, n]) => {
+                const item = data.equipment.find((e) => e.id === id);
+                const trouble = itemTrouble(id, n);
+                return item ? (
+                  <li key={id} className="[overflow-wrap:anywhere]">
+                    <span className="flex justify-between gap-4">
+                      <span className="min-w-0">{item.name}</span>
+                      <span className="font-medium tabular-nums">{n}</span>
+                    </span>
+                    {trouble ? <span className="block text-sm font-medium text-[var(--danger)]">{trouble}</span> : null}
+                  </li>
+                ) : null;
+              })}
+            </ul>
+          ) : wanted.length ? (
+            <p className="text-sm font-medium">No equipment chosen yet.</p>
+          ) : null}
           {hasTrouble ? freeAgain : null}
           <button
             type="button"
@@ -189,7 +236,7 @@ export function CrewPanel({ need, data, at, now, saved, skills }: { need: JobNee
             }}
             className={secondaryButton}
           >
-            Change the crew
+            {usable.length ? "Change crew or equipment" : "Change the crew"}
           </button>
         </div>
       </section>
@@ -208,7 +255,7 @@ export function CrewPanel({ need, data, at, now, saved, skills }: { need: JobNee
   // ---------- choose the crew ----------
   return (
     <section aria-label="Crew" className="rounded-xl border border-[var(--ink)] bg-white p-5 shadow-[0_0_0_3px_var(--carbon)]">
-      <h2 className="text-lg font-bold tracking-tight">Choose the crew</h2>
+      <h2 className="text-lg font-bold tracking-tight">{usable.length ? "Choose the crew and equipment" : "Choose the crew"}</h2>
       <p className="mt-1 text-sm">The system picked who is free and fits best. You can change anyone.</p>
       <div className="mt-4 space-y-4">
         {rows.map((r, i) => {
@@ -263,8 +310,6 @@ export function CrewPanel({ need, data, at, now, saved, skills }: { need: JobNee
           );
         })}
 
-        {short ? freeAgain : null}
-
         <div className="flex flex-wrap items-end gap-3 border-t border-[var(--rule)] pt-4">
           <div className="min-w-40 flex-1">
             <label htmlFor="crew-add" className="text-sm font-medium">
@@ -305,13 +350,64 @@ export function CrewPanel({ need, data, at, now, saved, skills }: { need: JobNee
           </ul>
         </details>
 
+        {usable.length ? (
+          <fieldset className="border-t border-[var(--rule)] pt-4">
+            <legend className="sr-only">Equipment to bring</legend>
+            <p aria-hidden="true" className="font-semibold">
+              Equipment to bring
+            </p>
+            <ul className="mt-2 space-y-3">
+              {items.map((x) => {
+                const item = data.equipment.find((e) => e.id === x.id);
+                if (!item) return null;
+                const trouble = itemTrouble(x.id, Number(x.quantity) || 0);
+                return (
+                  <li key={x.id} className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <label htmlFor={`eq-${x.id}`} className="font-medium [overflow-wrap:anywhere]">
+                        {item.name}
+                      </label>
+                      <p id={`eq-${x.id}-why`} className={`text-sm ${trouble ? "font-medium text-[var(--danger)]" : ""}`}>
+                        {trouble ?? `${freeAt(item, atMs, need, data)} free at this time`}
+                      </p>
+                    </div>
+                    <input id={`eq-${x.id}`} inputMode="numeric" maxLength={5} value={x.quantity} onChange={(e) => { setMustConfirm(false); setError(""); setItems((list) => list.map((y) => (y.id === x.id ? { ...y, quantity: e.target.value } : y))); }} aria-describedby={`eq-${x.id}-why`} className={`${inputClass} !mt-0 !w-20 shrink-0 text-right tabular-nums`} />
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-2 text-sm">{items.length ? "Put 0 if this job doesn't need it." : "This job needs nothing from your list."}</p>
+            {notAdded.length ? (
+              <div className="mt-3 flex flex-wrap items-end gap-3">
+                <div className="min-w-40 flex-1">
+                  <label htmlFor="eq-add" className="text-sm font-medium">
+                    Bring something else?
+                  </label>
+                  <select id="eq-add" value={addItem} onChange={(e) => setAddItem(e.target.value)} className={inputClass}>
+                    <option value="">Choose equipment</option>
+                    {notAdded.map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {e.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button type="button" disabled={!addItem} onClick={() => { setItems((list) => [...list, { id: addItem, quantity: "1" }]); setAddItem(""); }} className={secondaryButton}>
+                  Add<span className="sr-only"> equipment</span>
+                </button>
+              </div>
+            ) : null}
+          </fieldset>
+        ) : null}
+
+        {short ? freeAgain : null}
         {alert}
         <div className="flex flex-wrap gap-3">
-          <button type="button" disabled={busy || !rows.some((r) => r.staffId)} onClick={() => save(rows, hasTrouble || mustConfirm)} className={primaryButton}>
-            {busy ? "Saving..." : hasTrouble || mustConfirm ? "Save anyway" : "Save this crew"}
+          <button type="button" disabled={busy || (!rows.some((r) => r.staffId) && !items.some((x) => Number(x.quantity) > 0))} onClick={() => save(rows, hasTrouble || mustConfirm)} className={primaryButton}>
+            {busy ? "Saving..." : hasTrouble || mustConfirm ? "Save anyway" : usable.length ? "Save crew and equipment" : "Save this crew"}
           </button>
           {saved.length ? (
-            <button type="button" disabled={busy} onClick={() => { setRows(suggested()); setMustConfirm(false); setError(""); }} className={secondaryButton}>
+            <button type="button" disabled={busy} onClick={() => { setRows(suggested()); setItems(wanted.map((w) => ({ id: w.item.id, quantity: String(w.quantity) }))); setMustConfirm(false); setError(""); }} className={secondaryButton}>
               Use the suggestion
             </button>
           ) : null}

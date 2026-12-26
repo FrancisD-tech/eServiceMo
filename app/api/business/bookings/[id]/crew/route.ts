@@ -4,20 +4,21 @@ import { loadBusinessHome } from "@/lib/business/home";
 import { loadBooking } from "@/lib/bookings/data";
 import { rpcFailure } from "@/lib/bookings/errors";
 import { problemsOf } from "@/lib/dss";
+import { equipmentProblem } from "@/lib/equipment";
 import { loadStaff } from "@/lib/staff";
 import { createClient } from "@/lib/supabase/server";
 import { needsOf, skillsOf } from "@/lib/workflow";
 
 // POST /api/business/bookings/:id/crew
-//   { crew: [{ staffId, skill, label }], anyway }
-// anyway = the owner saw the warning and still wants this crew
+//   { crew: [{ staffId, label }], equipment: [{ id, quantity }], anyway }
+// anyway = the owner saw the warning and still wants this
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await ownerOrError();
   if (!auth.ok) return auth.response;
   const { id } = await params;
   const parsed = await readJson(request);
   if (!parsed.ok) return parsed.response;
-  const body = (parsed.body ?? {}) as { crew?: unknown; anyway?: unknown };
+  const body = (parsed.body ?? {}) as { crew?: unknown; equipment?: unknown; anyway?: unknown };
   const est = auth.user.establishmentId;
 
   const [b, data, home] = await Promise.all([loadBooking(id, { establishmentId: est }), loadStaff(est), loadBusinessHome(est)]);
@@ -43,10 +44,22 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
     crew.push({ staff_id: staff.id, skill, label });
   }
+
+  const items = Array.isArray(body.equipment) ? (body.equipment as { id?: unknown; quantity?: unknown }[]) : [];
+  const equipment: { equipment_id: string; quantity: number }[] = [];
+  for (const e of items) {
+    const item = data.equipment.find((x) => x.id === e?.id && x.isActive);
+    if (!item || equipment.some((x) => x.equipment_id === item.id)) return failure(409, "bad_equipment", "Some equipment is no longer on your list. Refresh the page.");
+    if (typeof e.quantity !== "number" || !Number.isInteger(e.quantity) || e.quantity < 1 || e.quantity > 10000) return failure(400, "bad_quantity", `Enter a whole number for ${item.name}.`);
+    const problem = equipmentProblem(item, e.quantity, new Date(b.scheduledAt).getTime(), need, data);
+    if (problem) warnings.push(`${problem}.`);
+    equipment.push({ equipment_id: item.id, quantity: e.quantity });
+  }
+
   // checked again here, because another job may have taken them since the page was opened
   if (warnings.length && body.anyway !== true) return failure(409, "crew_problem", warnings.join(" "));
 
   const supabase = await createClient();
-  const { error } = await supabase.rpc("business_set_crew", { p_booking_id: id, p_crew: crew });
+  const { error } = await supabase.rpc("business_set_team", { p_booking_id: id, p_crew: crew, p_equipment: equipment });
   return error ? rpcFailure(error, "crew") : success({});
 }

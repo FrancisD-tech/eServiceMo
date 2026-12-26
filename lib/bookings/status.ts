@@ -257,3 +257,14 @@ export function addDays(isoDate: string, days: number): string {
 export function dayOfWeek(isoDate: string): number {
   return new Date(`${isoDate}T12:00:00Z`).getUTCDay();
 }
+
+// "Dec 26, 2026"
+export function formatDate(iso: string): string {
+  return new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeZone: MANILA }).format(new Date(iso));
+}
+
+// A suspended business: bookings with no payment sent yet wait until it is back.
+// Must match guard_suspended() in migration 020.
+export function isOnHold(status: BookingStatus, businessSuspended: boolean): boolean {
+  return businessSuspended && ["requested", "survey_scheduled", "quoted", "awaiting_down_payment"].includes(status);
+}
