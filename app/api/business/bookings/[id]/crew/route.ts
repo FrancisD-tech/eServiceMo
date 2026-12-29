@@ -8,18 +8,27 @@ import { equipmentProblem } from "@/lib/equipment";
 import { loadStaff } from "@/lib/staff";
 import { createClient } from "@/lib/supabase/server";
 import { needsOf, skillsOf } from "@/lib/workflow";
+import { busiest } from "@/lib/workflow/catering";
 
 // POST /api/business/bookings/:id/crew
 //   { crew: [{ staffId, label }], equipment: [{ id, quantity }], anyway }
 // anyway = the owner saw the warning and still wants this
+//   { noStaff: true | false }   this job needs no staff, or choose staff after all
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await ownerOrError();
   if (!auth.ok) return auth.response;
   const { id } = await params;
   const parsed = await readJson(request);
   if (!parsed.ok) return parsed.response;
-  const body = (parsed.body ?? {}) as { crew?: unknown; equipment?: unknown; anyway?: unknown };
+  const body = (parsed.body ?? {}) as { crew?: unknown; equipment?: unknown; anyway?: unknown; noStaff?: unknown };
   const est = auth.user.establishmentId;
+
+  if (typeof body.noStaff === "boolean") {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return failure(404, "not_found", "That booking was not found.");
+    const supabase = await createClient();
+    const { error } = await supabase.rpc("business_set_no_crew", { p_booking_id: id, p_on: body.noStaff });
+    return error ? rpcFailure(error, "no staff") : success({});
+  }
 
   const [b, data, home] = await Promise.all([loadBooking(id, { establishmentId: est }), loadStaff(est), loadBusinessHome(est)]);
   if (!b) return failure(404, "not_found", "That booking was not found.");
@@ -39,10 +48,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const label = typeof r?.label === "string" ? r.label : "";
     const skill = labels.get(label);
     if (!staff || !skill) return failure(409, "bad_crew", "Someone in this crew is no longer on your staff, or the booking changed. Refresh the page.");
-    if (!crew.some((c) => c.staff_id === staff.id)) {
-      for (const p of problemsOf(staff, new Date(b.scheduledAt).getTime(), need, data)) warnings.push(`${staff.name}: ${p.text}.`);
-    }
     crew.push({ staff_id: staff.id, skill, label });
+  }
+  if (b.noCrew && crew.length) return failure(409, "bad_crew", "This job is set to no staff. Refresh the page.");
+  for (const staff of data.staff) {
+    const mine = crew.filter((c) => c.staff_id === staff.id);
+    if (!mine.length) continue;
+    //const prep = mine.every((c) => isPrepPart(c.skill, c.label));
+    for (const p of problemsOf(staff, new Date(b.scheduledAt).getTime(), need, data, busiest(mine.map((c) => c.skill)))) warnings.push(`${staff.name}: ${p.text}.`);
   }
 
   const items = Array.isArray(body.equipment) ? (body.equipment as { id?: unknown; quantity?: unknown }[]) : [];

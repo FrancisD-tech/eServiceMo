@@ -1,3 +1,4 @@
+import { OwnRatings } from "@/components/ratings/rating-parts";
 import Link from "next/link";
 import { DetailsForm } from "@/components/business/details-form";
 import { LogoForm } from "@/components/business/logo-form";
@@ -116,6 +117,11 @@ export function BusinessOverview({ data }: { data: BusinessHomeData }) {
       </div>
 
       <aside className="space-y-5">
+        {live ? (
+          <Card title="Ratings" id="ratings">
+            <OwnRatings establishmentId={e.id} />
+          </Card>
+        ) : null}
         <Card title="Services" id="services-summary">
           {services.length === 0 ? (
             <p>You haven&apos;t listed any services yet.</p>

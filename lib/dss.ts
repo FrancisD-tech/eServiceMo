@@ -3,13 +3,15 @@
 //
 // 1. Remove workers who can't go: no longer on the staff, day off, outside
 //    their hours, on leave, or on another job (travel time included).
-// 2. Rank the rest: best skill first, then fewer jobs that week, then nearer.
+//    Buying and cooking can be shared: one worker can do it for several bookings.
+// 2. Rank the rest: nothing else at that time, then best skill, then fewer jobs that week, then nearer.
 // 3. If a spot stays empty, look for the next time everyone needed is free.
 // The equipment check is in lib/equipment.ts.
 import { straightKm, timeSlots } from "@/lib/bookings/policies";
 import { formatTime12 } from "@/lib/bookings/status";
 import { enoughEquipment, equipmentProblem, type Equipment } from "@/lib/equipment";
 import type { Pin } from "@/lib/geo";
+import { busyLevel, type BusyLevel } from "@/lib/workflow/catering";
 import type { Spot, Workflow } from "@/lib/workflow/types";
 
 export type Leave = { id: string; from: string; to: string; reason: string | null };
@@ -28,7 +30,8 @@ export type StaffMember = {
 };
 
 // a job with a date, who is on it, and what they bring (equipment id -> how many)
-export type CrewJob = { id: string; refNo: number; name: string; status: string; at: string; minutes: number; pin: Pin | null; staffIds: string[]; equipment: Record<string, number> };
+// busy = how much each worker is tied to it (see busyLevel in lib/workflow/catering.ts)
+export type CrewJob = { id: string; refNo: number; name: string; status: string; at: string; minutes: number; pin: Pin | null; staffIds: string[]; busy: Record<string, BusyLevel>; equipment: Record<string, number> };
 
 export type StaffData = {
   staff: StaffMember[];
@@ -43,7 +46,7 @@ export type StaffData = {
 };
 
 // the job we need a crew for
-export type JobNeeds = { bookingId: string; minutes: number; pin: Pin | null; guests: number | null; spots: Spot[]; share: Workflow["share"] };
+export type JobNeeds = { bookingId: string; minutes: number; pin: Pin | null; guests: number | null; spots: Spot[]; share: Workflow["share"]; noStaff: boolean };
 
 export type Problem = { kind: "gone" | "leave" | "day" | "hours" | "busy"; text: string };
 
@@ -56,9 +59,25 @@ const toMs = (date: string, time: string) => new Date(`${date}T${time}:00+08:00`
 const weekday = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
 const shortDate = (date: string) => new Intl.DateTimeFormat("en-PH", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
 
+const ref = (refNo: number) => `ESM-${String(refNo).padStart(6, "0")}`;
+
+// This worker's other jobs at the same time, with the minutes between two jobs.
+function sameTimeJobs(s: StaffMember, atMs: number, need: Pick<JobNeeds, "bookingId" | "minutes">, d: StaffData): CrewJob[] {
+  const endMs = atMs + need.minutes * MIN;
+  return d.jobs.filter((j) => {
+    if (j.id === need.bookingId || !j.staffIds.includes(s.id) || !["scheduled", "on_the_way", "in_progress"].includes(j.status)) return false;
+    const start = new Date(j.at).getTime();
+    return atMs < start + (j.minutes + d.gap) * MIN && start < endMs + d.gap * MIN;
+  });
+}
+
+// buying never clashes; cooking clashes only with being at another place
+const clash = (a: BusyLevel, b: BusyLevel) => a > 0 && b > 0 && a + b > 2;
+
 // What stops this worker from going at that time. Another job is only checked
 // when nothing else is in the way.
-export function problemsOf(s: StaffMember, atMs: number, need: Pick<JobNeeds, "bookingId" | "minutes">, d: StaffData): Problem[] {
+// level = what they do here: 0 buys, 1 cooks, 2 is at the place
+export function problemsOf(s: StaffMember, atMs: number, need: Pick<JobNeeds, "bookingId" | "minutes">, d: StaffData, level: BusyLevel = 2): Problem[] {
   if (!s.isActive) return [{ kind: "gone", text: "No longer on your staff" }];
   const out: Problem[] = [];
   const [date, time] = manila(atMs).split("T");
@@ -75,14 +94,10 @@ export function problemsOf(s: StaffMember, atMs: number, need: Pick<JobNeeds, "b
     if (time < from || time >= to) out.push({ kind: "hours", text: `Works ${formatTime12(from)} to ${formatTime12(to)}` });
   }
 
-  const other = out.length ? undefined : d.jobs.find((j) => {
-    if (j.id === need.bookingId || !j.staffIds.includes(s.id) || !["scheduled", "on_the_way", "in_progress"].includes(j.status)) return false;
-    const start = new Date(j.at).getTime();
-    return atMs < start + (j.minutes + d.gap) * MIN && start < endMs + d.gap * MIN;
-  });
+  const other = out.length ? undefined : sameTimeJobs(s, atMs, need, d).find((j) => clash(level, j.busy[s.id] ?? 2));
   if (other) {
     const [day, t] = manila(new Date(other.at).getTime()).split("T");
-    out.push({ kind: "busy", text: `Has another job, ESM-${String(other.refNo).padStart(6, "0")}, ${shortDate(day)} at ${formatTime12(t)}` });
+    out.push({ kind: "busy", text: `Has another job, ${ref(other.refNo)}, ${shortDate(day)} at ${formatTime12(t)}` });
   }
   return out;
 }
@@ -118,34 +133,40 @@ export type Candidate = {
   staff: StaffMember;
   problems: Problem[];
   jobsThatWeek: number;
+  // also has another booking at that time, but can do both
+  shared: boolean;
   // why, in plain words
   notes: string[];
   travel: { km: number; from: "job" | "shop" } | null;
 };
 
-export function candidates(atMs: number, need: JobNeeds, d: StaffData, onlyFree = false): Candidate[] {
+// levelFor = what this worker would do here
+export function candidates(atMs: number, need: JobNeeds, d: StaffData, levelFor: (s: StaffMember) => BusyLevel, onlyFree = false): Candidate[] {
   return d.staff
     .filter((s) => s.isActive)
-    .map((staff) => ({ staff, problems: problemsOf(staff, atMs, need, d) }))
+    .map((staff) => ({ staff, problems: problemsOf(staff, atMs, need, d, levelFor(staff)) }))
     .filter((c) => !onlyFree || c.problems.length === 0)
     .map(({ staff, problems }) => {
       const n = jobsThatWeek(staff, atMs, need.bookingId, d);
       const travel = travelKm(staff, atMs, need, d);
+      const also = problems.length ? [] : sameTimeJobs(staff, atMs, need, d);
       return {
         staff,
         problems,
         jobsThatWeek: n,
+        shared: also.length > 0,
         travel,
         notes: [
+          ...(also.length ? [`also on ${also.map((j) => ref(j.refNo)).join(", ")}`] : []),
           n === 0 ? "no other jobs that week" : n === 1 ? "1 other job that week" : `${n} other jobs that week`,
-          ...(travel ? [`${travel.km.toFixed(1)} km from ${travel.from === "job" ? "their last job" : "your shop"}`] : []),
         ],
       };
     });
 }
 
-// best skill, then fewer jobs, then nearer
+// someone with nothing else at that time, then best skill, then fewer jobs, then nearer
 const rank = (skill: string | null) => (a: Candidate, b: Candidate) =>
+  Number(a.shared) - Number(b.shared) ||
   Number(skill !== null && b.staff.bestAt === skill) - Number(skill !== null && a.staff.bestAt === skill) ||
   a.jobsThatWeek - b.jobsThatWeek ||
   (a.travel?.km ?? 0) - (b.travel?.km ?? 0) ||
@@ -154,13 +175,14 @@ const rank = (skill: string | null) => (a: Candidate, b: Candidate) =>
 export type Suggestion = { spot: Spot; pick: Candidate | null; why: string };
 
 function whyText(c: Candidate, spot: Spot, extra?: string): string {
-  const first = spot.skill !== null && c.staff.bestAt === spot.skill ? "Best at this" : "Free at this time";
+  const first = c.shared ? "Can do both" : spot.skill !== null && c.staff.bestAt === spot.skill ? "Best at this" : "Free at this time";
   return [first, ...c.notes, ...(extra ? [extra] : [])].join(", ");
 }
 
 // The crew the system suggests for that time.
 export function suggestCrew(atMs: number, need: JobNeeds, d: StaffData): Suggestion[] {
-  const free = candidates(atMs, need, d, true);
+  if (need.noStaff) return [];
+  const freeFor = (spot: Spot) => candidates(atMs, need, d, () => busyLevel(spot.skill), true);
   const out: Suggestion[] = need.spots.map((spot) => ({
     spot,
     pick: null,
@@ -170,7 +192,7 @@ export function suggestCrew(atMs: number, need: JobNeeds, d: StaffData): Suggest
   if (need.share === "first") {
     // as few people as possible: the one who can do the most parts goes first,
     // but nobody gets more work than the job's hours
-    for (const pool = [...free]; pool.length; ) {
+    for (const pool = candidates(atMs, need, d, () => 2, true); pool.length; ) {
       const options = pool.map((c) => {
         let left = need.minutes;
         const parts = out.filter((o) => {
@@ -198,6 +220,7 @@ export function suggestCrew(atMs: number, need: JobNeeds, d: StaffData): Suggest
   // one worker per spot. If a worker is taken but the other spot has someone
   // else, move them, so the only cook is never used up as a server.
   const listFor = need.spots.map((spot) => {
+    const free = freeFor(spot);
     const able = free.filter((c) => canDo(c.staff, spot.skill)).sort(rank(spot.skill));
     return spot.anyoneElse ? [...able, ...free.filter((c) => !able.includes(c)).sort(rank(null))] : able;
   });
@@ -219,21 +242,22 @@ export function suggestCrew(atMs: number, need: JobNeeds, d: StaffData): Suggest
 
   out.forEach((o, i) => {
     if (o.pick) o.why = whyText(o.pick, o.spot, canDo(o.pick.staff, o.spot.skill) ? undefined : "no helper is free");
-    else if (need.share === "last" && listFor[i].length) {
+    else if (need.share === "last" && !o.spot.optional && listFor[i].length) {
       // nobody else is free: someone in the crew does both
       const c = listFor[i][0];
       o.pick = c;
       o.why = whyText(c, o.spot, "also has another part");
     }
   });
-  return out;
+  // an extra helper nobody is free for is left out
+  return out.filter((o) => o.pick || !o.spot.optional);
 }
 
 export type Option = { staff: StaffMember; ok: boolean; text: string };
 
 // Everyone for one spot, best first, with the reason next to each name.
 export function optionsFor(spot: Spot, atMs: number, need: JobNeeds, d: StaffData): Option[] {
-  return candidates(atMs, need, d)
+  return candidates(atMs, need, d, () => busyLevel(spot.skill))
     .map((c) => {
       const able = canDo(c.staff, spot.skill);
       const ok = c.problems.length === 0 && able;
@@ -247,7 +271,7 @@ export function optionsFor(spot: Spot, atMs: number, need: JobNeeds, d: StaffDat
 export function nextFreeTime(afterMs: number, need: JobNeeds, d: StaffData): number | null {
   // someone must have each skill, or no date will help
   const active = d.staff.filter((s) => s.isActive);
-  if (!need.spots.length || need.spots.some((sp) => !sp.anyoneElse && !active.some((s) => canDo(s, sp.skill)))) return null;
+  if (!need.noStaff && (!need.spots.length || need.spots.some((sp) => !sp.anyoneElse && !active.some((s) => canDo(s, sp.skill))))) return null;
   // only jobs that can still be in the way
   const data = { ...d, jobs: d.jobs.filter((j) => new Date(j.at).getTime() + (j.minutes + d.gap) * MIN > afterMs && ["scheduled", "on_the_way", "in_progress"].includes(j.status)) };
   const slots = timeSlots(d.hours.opensAt, d.hours.closesAt);
@@ -271,7 +295,7 @@ export function crewProblems(job: CrewJob, d: StaffData): string[] {
   const crew = job.staffIds.flatMap((id) => {
     const s = d.staff.find((x) => x.id === id);
     if (!s) return [];
-    return problemsOf(s, at, need, d)
+    return problemsOf(s, at, need, d, job.busy[id])
       .filter((p) => p.kind === "leave" || p.kind === "gone" || p.kind === "busy")
       .map((p) => `${s.name}: ${p.text}`);
   });

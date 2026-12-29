@@ -256,6 +256,8 @@ export type BookingDetail = BookingListItem & {
   checklist: Record<string, string>;
   charges: BookingCharge[];
   crew: CrewMember[];
+  // the owner said this job needs no staff (migration 025)
+  noCrew: boolean;
   finalTotal: number | null;
   // confirmed payments, and what is still to pay
   paid: number;
@@ -281,7 +283,7 @@ export type BookingDetail = BookingListItem & {
 
 const DETAIL_COLUMNS = `${LIST_COLUMNS}, customer_id, customer_phone, establishment_id, needs_site_visit, address_line, landmark,
   municipality, province, latitude, longitude, distance_km, transport_estimate, guests,
-  wants_crew, wants_decor, decor_notes, scheduled_at, offer_at, offer_note, checklist, final_total,
+  wants_crew, wants_decor, decor_notes, no_crew, scheduled_at, offer_at, offer_note, checklist, final_total,
   details, site_notes, job_details, photo_paths, survey_at, survey_note, quote_items, quote_note, quote_duration_minutes,
   quote_valid_until, quoted_at, down_payment_percent, down_payment_amount, decline_reason, cancel_reason,
   establishment:establishments(id, name, phone, barangay, address, suspended_at, trade:service_trades(slug))`;
@@ -292,6 +294,7 @@ type DetailRow = Omit<ListRow, "establishment"> & {
   guests: number | null;
   // migration 015
   wants_crew: boolean | null;
+  no_crew: boolean | null;
   wants_decor: boolean | null;
   decor_notes: string | null;
   scheduled_at: string | null;
@@ -451,6 +454,7 @@ export async function loadBooking(
     wantsCrew: r.wants_crew ?? null,
     wantsDecor: r.wants_decor ?? null,
     decorNotes: r.decor_notes ?? null,
+    noCrew: r.no_crew ?? false,
     scheduledAt: r.scheduled_at ?? null,
     offerAt: r.offer_at ?? null,
     offerNote: r.offer_note ?? null,

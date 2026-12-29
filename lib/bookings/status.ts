@@ -214,6 +214,8 @@ export const EVENT_LABEL: Record<string, string> = {
   bill_sent: "Final bill sent",
   cash_received: "Balance paid in cash",
   job_completed: "Completed",
+  rated: "Rated by the customer",
+  rating_changed: "Rating changed by the customer",
   phone_confirmed: "Customer's number confirmed by the business",
   phone_wrong: "Customer's number marked wrong by the business",
 };

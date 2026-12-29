@@ -19,6 +19,8 @@ export function NotificationBell() {
   const [failed, setFailed] = useState(false);
   // "mark as read" still being saved
   const saving = useRef<Promise<unknown>>(Promise.resolve());
+    // the newest one already shown
+  const newest = useRef<number | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -30,11 +32,15 @@ export function NotificationBell() {
       if (json.ok) {
         setItems(json.items);
         setUnread(json.unread);
+        // something new in a customer's booking: update the page too, so the rating pop-up can open
+        const latest = (json.items as Notification[])[0];
+        if (newest.current !== null && latest && latest.id > newest.current && latest.href.startsWith("/bookings/")) router.refresh();
+        newest.current = latest?.id ?? 0;
       }
     } catch {
       setFailed(true);
     }
-  }, []);
+  }, [router]);
 
   // look for new ones on every page, every 10 seconds, and when they come back to this tab
   useEffect(() => {

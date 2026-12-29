@@ -1,3 +1,4 @@
+import { MyRatingCard, RatingPrompt } from "@/components/ratings/rating-parts";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -53,6 +54,8 @@ async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
             lastRejectedNote={b.status === "awaiting_down_payment" || (b.status === "balance_due" && lastRejected?.kind === "balance") ? (lastRejected?.reviewNotes ?? null) : null}
           />
           <JobAnswers bookingId={b.id} offerAt={b.offerAt} offerNote={b.offerNote} currentAt={b.scheduledAt} charges={b.charges.filter((c) => c.status === "pending")} />
+          <MyRatingCard bookingId={b.id} status={b.status} />
+          <RatingPrompt bookingId={b.id} />
           <JobProgress b={b} side="customer" />
           <CrewCard b={b} />
           <JobBill b={b} />

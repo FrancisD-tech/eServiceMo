@@ -1,3 +1,4 @@
+import { RatingPrompt } from "@/components/ratings/rating-parts";
 import Link from "next/link";
 import { Suspense } from "react";
 import { BookingListCard } from "@/components/bookings/booking-parts";
@@ -17,6 +18,7 @@ async function Bookings() {
 
   return (
     <CustomerShell name={user.fullName} email={user.email} barangay={home?.profile.barangay ?? null}>
+    <RatingPrompt />
       <h1 className="text-3xl font-bold tracking-tight">Your bookings</h1>
       {list.error ? (
         <p role="alert" className="mt-4 font-medium text-[var(--danger)]">

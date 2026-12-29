@@ -31,7 +31,7 @@ export function skillsOf(tradeSlug: string | null | undefined, services: Service
 // what the decision support needs to know about a booking
 export function needsOf(b: BookingDetail): JobNeeds {
   const w = workflowOf(b.business?.tradeSlug);
-  return { bookingId: b.id, minutes: b.quoteDurationMinutes ?? 60, pin: b.pin, guests: b.guests, spots: w.crew(b), share: w.share };
+  return { bookingId: b.id, minutes: b.quoteDurationMinutes ?? 60, pin: b.pin, guests: b.guests, spots: w.crew(b), share: w.share, noStaff: b.noCrew };
 }
 
 // one line per worker: "Ana Reyes" with "Cook, Serve"

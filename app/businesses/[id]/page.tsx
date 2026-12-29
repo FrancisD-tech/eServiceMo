@@ -1,3 +1,6 @@
+import { RatingComments } from "@/components/ratings/rating-parts";
+import { RatingLine } from "@/components/ratings/stars";
+import { loadBusinessRatings } from "@/lib/ratings";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -37,6 +40,7 @@ async function BusinessPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const [biz, home] = await Promise.all([loadBusinessPublic(id), loadCustomerHome(user.id, { includePartners: false })]);
   if (!biz) notFound();
+  const ratings = await loadBusinessRatings(biz.id);
   const phoneWrong = home?.profile.phoneStatus === "wrong";
   const suspended = !!home?.profile.suspended;
   const verified = home?.verification.status === "approved" && !phoneWrong && !suspended;
@@ -72,6 +76,7 @@ async function BusinessPage({ params }: { params: Promise<{ id: string }> }) {
           <div className="min-w-0 md:max-w-xl">
             <h1 className="text-2xl font-bold leading-tight tracking-tight [overflow-wrap:anywhere] sm:text-4xl">{biz.name}</h1>
             <p className="mt-1 text-white/85">{biz.tradeName}</p>
+            <RatingLine rating={ratings.summary} className="mt-1" />
             <p className="mt-3 flex items-center gap-2 font-medium">
               <span aria-hidden="true" className={`h-2.5 w-2.5 shrink-0 rounded-full ${status.open ? "bg-[#6fd3a0]" : "border-2 border-white/70"}`} />
               {status.text}
@@ -283,6 +288,16 @@ async function BusinessPage({ params }: { params: Promise<{ id: string }> }) {
           </Card>
         </div>
       </div>
+      {ratings.comments.length ? (
+        <section aria-labelledby="rate-h" className="mt-10 max-w-2xl">
+          <h2 id="rate-h" className="text-2xl font-bold tracking-tight">
+            What customers say
+          </h2>
+          <div className="mt-3 rounded-xl border border-[var(--rule)] bg-white p-5">
+            <RatingComments comments={ratings.comments} />
+          </div>
+        </section>
+      ) : null}
     </CustomerShell>
   );
 }

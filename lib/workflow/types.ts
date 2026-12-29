@@ -15,6 +15,8 @@ export type Spot = {
   minutes?: number;
   // nobody with the skill is free: take anyone else (helpers)
   anyoneElse?: boolean;
+    // good to have: suggested when someone is free, never missing
+  optional?: boolean;
 };
 
 export type Workflow = {

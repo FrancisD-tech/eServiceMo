@@ -58,6 +58,8 @@ const OWNER: Record<string, string> = {
   date_refused: "The customer can't on the new date",
   charge_agreed: "The customer agreed to the extra charge",
   charge_refused: "The customer refused the extra charge",
+  rated: "You received a rating",
+  rating_changed: "A customer changed their rating",
   account_suspended: "Your business is suspended. See how to come back",
   review_refused: "Not yet. Please read the answer to your request",
   permit_expiring: "Your business permit expires soon. Please renew it",

@@ -25,16 +25,10 @@ export function JobProgress({ b, side }: { b: BookingDetail; side: "customer" | 
   const now = stages.findIndex((s) => s.from.includes(b.status)); // -1 while only confirmed
   const steps = workflowOf(b.business?.tradeSlug).steps(b);
   const when = (kinds: string[]) => b.events.findLast((e) => kinds.includes(e.kind))?.createdAt;
-  return (
-    <Card title="Progress">
-      {b.scheduledAt ? (
-        <p>
-          Schedule: <strong>{formatDateTime(b.scheduledAt)}</strong>
-        </p>
-      ) : (
-        <p>No date yet.</p>
-      )}
-      <ol className="mt-4 space-y-3">
+  const stageNow = now < 0 ? "" : ` (now: ${b.status === "paused" ? "paused" : stages[now].label.toLowerCase()})`;
+  const details = (
+    <>
+      <ol className={`space-y-3 ${side === "customer" ? "mt-2" : "mt-4"}`}>
         {stages.map((s, i) => {
           const reached = i <= now;
           const at = reached ? when(s.events) : undefined;
@@ -67,6 +61,29 @@ export function JobProgress({ b, side }: { b: BookingDetail; side: "customer" | 
           </ul>
         </div>
       ) : null}
+    </>
+  );
+  return (
+    <Card title="Progress">
+      {b.scheduledAt ? (
+        <p>
+          Schedule: <strong>{formatDateTime(b.scheduledAt)}</strong>
+        </p>
+      ) : (
+        <p>No date yet.</p>
+      )}
+      {side === "customer" ? (
+        // open at first; the date and the latest step stay visible when it is hidden
+        <details open className="group mt-2">
+          <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--teal)] [&::-webkit-details-marker]:hidden">
+            <span className="group-open:hidden">Show progress{stageNow}</span>
+            <span className="hidden group-open:inline">Hide progress</span>
+          </summary>
+          {details}
+        </details>
+      ) : (
+        details
+      )}
     </Card>
   );
 }

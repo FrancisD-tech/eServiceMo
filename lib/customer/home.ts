@@ -1,3 +1,4 @@
+import { loadRatingSummaries, type RatingSummary } from "@/lib/ratings";
 import { createClient } from "@/lib/supabase/server";
 import { isPhoneStatus, type PhoneStatus } from "@/lib/phone";
 import { listCustomerBookings, type BookingListItem } from "@/lib/bookings/data";
@@ -26,7 +27,7 @@ export type CustomerHomeData = {
     submittedAt: string | null;
     reviewNotes: string | null;
   };
-  partners: { id: string; name: string; barangay: string | null; tradeSlug: string | null; logoPath: string | null }[];
+    partners: { id: string; name: string; barangay: string | null; tradeSlug: string | null; logoPath: string | null; rating: RatingSummary | null }[];
   partnersError: boolean;
   /** Latest 3 bookings (home page only). */
   recentBookings: BookingListItem[];
@@ -40,7 +41,7 @@ export async function loadCustomerHome(
 ): Promise<CustomerHomeData | null> {
   const supabase = await createClient();
 
-  const [profileRes, verificationRes, partnersRes, bookingsRes] = await Promise.all([
+  const [profileRes, verificationRes, partnersRes, bookingsRes, ratings] = await Promise.all([
     supabase
       .from("profiles")
       .select("full_name, phone, phone_status, barangay, address_line, municipality, province, latitude, longitude, suspended_at")
@@ -63,6 +64,7 @@ export async function loadCustomerHome(
           .order("name")
       : Promise.resolve({ data: [], error: null }),
     includePartners ? listCustomerBookings(userId, 3) : Promise.resolve({ items: [], error: false }),
+    includePartners ? loadRatingSummaries() : Promise.resolve(new Map<string, RatingSummary>()),
   ]);
 
   if (profileRes.error || !profileRes.data) {
@@ -101,7 +103,7 @@ export async function loadCustomerHome(
     partners: (partnersRes.data ?? []).map((row) => {
       const trade = row.trade as TradeEmbed;
       const slug = Array.isArray(trade) ? trade[0]?.slug ?? null : trade?.slug ?? null;
-      return { id: row.id, name: row.name, barangay: row.barangay, tradeSlug: slug, logoPath: row.logo_path };
+      return { id: row.id, name: row.name, barangay: row.barangay, tradeSlug: slug, logoPath: row.logo_path, rating: ratings.get(row.id) ?? null };
     }),
     partnersError: !!partnersRes.error,
     recentBookings: bookingsRes.items,

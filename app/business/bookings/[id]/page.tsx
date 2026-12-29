@@ -1,3 +1,4 @@
+import { CustomerRatingCard } from "@/components/ratings/rating-parts";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -114,7 +115,7 @@ async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
           {b.scheduledAt && ["scheduled", "on_the_way", "in_progress"].includes(b.status) ? (
             <CrewPanel
               // start fresh when the date or the saved crew changes
-              key={`${b.scheduledAt}-${b.crew.map((c) => c.staffId + c.label).join()}`}
+              key={`${b.scheduledAt}-${b.noCrew}-${b.crew.map((c) => c.staffId + c.label).join()}`}
               need={need}
               data={staffData}
               at={b.scheduledAt}
@@ -144,6 +145,7 @@ async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
             staffData={staffData}
             now={now}
           />
+          <CustomerRatingCard bookingId={b.id} status={b.status} />
           <JobProgress b={b} side="business" />
           <JobBill b={b} />
           <RequestDetails b={b} tradeSlug={b.business?.tradeSlug ?? null} />

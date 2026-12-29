@@ -56,6 +56,7 @@ async function Jobs() {
   const crewNotes = new Map<string, string>();
   if (staffData.staff.some((s) => s.isActive)) {
     for (const j of staffData.jobs.filter((x) => x.status === "scheduled")) {
+      if (jobs.some((x) => x.id === j.id && x.noCrew)) continue;
       if (!j.staffIds.length) crewNotes.set(j.id, "Choose the crew");
       else if (crewProblems(j, staffData).length) crewNotes.set(j.id, crewProblems(j, staffData).join(". "));
     }

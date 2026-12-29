@@ -2,13 +2,15 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { RatingLine } from "@/components/ratings/stars";
+import type { RatingSummary } from "@/lib/ratings";
 import { useMemo, useState } from "react";
 import { TradeIcon } from "@/components/customer/trade-icon";
 import { ALL_TRADES_INFO, TRADE_INFO, type TradeInfo } from "@/lib/customer/trade-info";
 import { TRADES } from "@/lib/trades";
 import { BusinessLogo } from "@/components/business-logo";
 
-export type Partner = { id: string; name: string; barangay: string | null; tradeSlug: string | null; logoPath: string | null };
+export type Partner = { id: string; name: string; barangay: string | null; tradeSlug: string | null; logoPath: string | null; rating: RatingSummary | null };
 
 const ALL = "all";
 
@@ -185,13 +187,14 @@ export function ServiceBrowser({ partners, canBook }: { partners: Partner[]; can
       ) : (
         <ul className="mt-3 grid gap-3 sm:grid-cols-2">
           {shown.map((p) => (
-            <li key={p.id} className="flex flex-col rounded-xl border border-[var(--rule)] bg-white p-4">
+            <li key={p.id} className="flex min-w-0 flex-col rounded-xl border border-[var(--rule)] bg-white p-4">
               <div className="flex items-start gap-3">
                 <BusinessLogo path={p.logoPath} tradeSlug={p.tradeSlug} className="h-14 w-14 rounded-xl border border-[var(--rule)]" />
                 <div className="min-w-0">
                   <p className="truncate text-lg font-semibold">{p.name}</p>
                   <p className="text-sm">{tradeName(p.tradeSlug)}</p>
                   {p.barangay ? <p className="text-sm">Brgy. {p.barangay}, Ipil</p> : null}
+                                    <RatingLine rating={p.rating} className="mt-1 text-sm" />
                 </div>
               </div>
                 <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">

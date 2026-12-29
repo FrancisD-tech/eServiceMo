@@ -14,6 +14,8 @@ export type JobRow = {
   // the set date, or the one the customer asked for when none is set yet
   at: string;
   offerAt: string | null;
+    // the owner said no staff is needed
+  noCrew: boolean;
   balance: number;
 };
 
@@ -28,6 +30,7 @@ type Row = {
   preferred_time: string;
   scheduled_at: string | null;
   offer_at: string | null;
+  no_crew: boolean | null;
   quote_total: number | string | null;
   final_total: number | string | null;
 };
@@ -36,7 +39,7 @@ export async function loadJobs(establishmentId: string): Promise<{ jobs: JobRow[
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("bookings")
-    .select("id, ref_no, status, service_name, customer_name, barangay, preferred_date, preferred_time, scheduled_at, offer_at, quote_total, final_total")
+    .select("id, ref_no, status, service_name, customer_name, barangay, preferred_date, preferred_time, scheduled_at, offer_at, no_crew, quote_total, final_total")
     .eq("establishment_id", establishmentId)
     .in("status", [...JOB_STATUSES, "completed"])
     .order("updated_at", { ascending: false })
@@ -68,6 +71,7 @@ export async function loadJobs(establishmentId: string): Promise<{ jobs: JobRow[
       barangay: r.barangay,
       at: r.scheduled_at ?? new Date(`${r.preferred_date}T${r.preferred_time.slice(0, 5)}:00+08:00`).toISOString(),
       offerAt: r.offer_at,
+      noCrew: r.no_crew ?? false,
       balance: due.includes(r.id) ? Math.round((Number(r.final_total ?? 0) - (paid.get(r.id) ?? 0)) * 100) / 100 : 0,
     })),
   };

@@ -1,3 +1,4 @@
+import { AdminRatingsCard } from "@/components/ratings/rating-parts";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AccountBadge } from "@/components/admin/account-list";
@@ -89,6 +90,7 @@ export async function AccountDetail({ kind, params }: { kind: AccountKind; param
           <Card title="Details">
             <Facts rows={rows} />
           </Card>
+            {business ? <AdminRatingsCard establishmentId={a.id} /> : null}
         </div>
 
         <div className="space-y-6">

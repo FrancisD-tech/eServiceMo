@@ -37,8 +37,8 @@ export function CateringQuoteForm({
         : [{ label: "", amount: "" }]
   );
   const [hours, setHours] = useState(existing?.durationMinutes ? toHours(existing.durationMinutes) : suggested ? toHours(suggested.durationMinutes) : "4");
-  // a 0% policy can't be used for catering, so the owner types a %
-  const [dp, setDp] = useState(downPaymentPercent >= CATERING_DP_MIN ? String(downPaymentPercent) : "");
+  // new quote with a 0% policy: start empty, so "no down payment" is never sent by accident
+  const [dp, setDp] = useState(existing || downPaymentPercent > 0 ? String(downPaymentPercent) : "");
   const [validDays, setValidDays] = useState("7");
   const [note, setNote] = useState(existing?.note ?? "");
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -136,7 +136,7 @@ export function CateringQuoteForm({
           {formatPeso(total)}
         </dd>
         <dt>{pct !== null ? `Down payment (${pct}%)` : "Down payment"}</dt>
-        <dd className="text-right tabular-nums">{down !== null ? formatPeso(down) : "Enter the %"}</dd>
+        <dd className="text-right tabular-nums">{down === null ? "Enter the %" : pct === 0 ? "None" : formatPeso(down)}</dd>
         {down !== null ? (
           <>
             <dt>Balance after the event</dt>
@@ -159,7 +159,7 @@ export function CateringQuoteForm({
             setDp(digits !== "" && Number(digits) > CATERING_DP_MAX ? String(CATERING_DP_MAX) : digits);
             clear("downPaymentPercent");
             // 030 or 05: show the error right away instead of reading it as 30 or 5
-            if (digits.startsWith("0")) setErrors((x) => ({ ...x, downPaymentPercent: cateringDownPaymentError(digits) }));
+            if (/^0\d/.test(digits)) setErrors((x) => ({ ...x, downPaymentPercent: cateringDownPaymentError(digits) }));
           }}
           placeholder="e.g. 30"
           aria-invalid={errors.downPaymentPercent ? true : undefined}
@@ -167,8 +167,8 @@ export function CateringQuoteForm({
           className={inputClass}
         />
         <p id="downPaymentPercent-hint" className="mt-1 text-sm">
-          {CATERING_DP_MIN} to {CATERING_DP_MAX}. The customer pays this to confirm the event, and the rest after.
-          {downPaymentPercent >= CATERING_DP_MIN ? ` Starts at your policy (${downPaymentPercent}%).` : ""}
+          {CATERING_DP_MIN} to {CATERING_DP_MAX}. The customer pays this to confirm the event, and the rest after. 0 = no down payment, they pay everything after the event.
+          {!existing && downPaymentPercent > 0 ? ` Starts at your policy (${downPaymentPercent}%).` : ""}
         </p>
         <FieldError id="downPaymentPercent-error" text={errors.downPaymentPercent} />
       </div>

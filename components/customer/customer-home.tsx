@@ -1,3 +1,4 @@
+import { RatingPrompt } from "@/components/ratings/rating-parts";
 import Link from "next/link";
 import { BookingListCard } from "@/components/bookings/booking-parts";
 import { ServiceBrowser } from "@/components/customer/service-browser";
@@ -60,6 +61,7 @@ export function CustomerHomeBand({ data, now }: { data: CustomerHomeData; now: D
 export function CustomerHome({ data }: { data: CustomerHomeData }) {
   return (
     <div className="space-y-12">
+    <RatingPrompt />
       {data.partnersError ? (
         <p role="alert" className="font-medium text-[var(--danger)]">
           The list of businesses could not be loaded. Refresh the page to try again.
