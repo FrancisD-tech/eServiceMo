@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { CustomerShell } from "@/components/customer/customer-shell";
-import { ProfileView } from "@/components/customer/profile-view";
+import { ProfileBand, ProfileView } from "@/components/customer/profile-view";
 import { loadCustomerHome } from "@/lib/customer/home";
 import { requireCustomer } from "@/lib/customer/session";
 
@@ -10,16 +10,20 @@ async function Profile() {
   const user = await requireCustomer();
   const data = await loadCustomerHome(user.id, { includePartners: false });
   return (
-    <CustomerShell name={user.fullName} email={user.email} barangay={data?.profile.barangay ?? null}>
-      <div className="mx-auto max-w-2xl">
-        {data ? (
-          <ProfileView data={data} email={user.email} />
-        ) : (
-          <p role="alert" className="font-medium text-[var(--danger)]">
-            Your profile could not be loaded. Refresh to try again.
-          </p>
-        )}
-      </div>
+    <CustomerShell
+      name={user.fullName}
+      email={user.email}
+      barangay={data?.profile.barangay ?? null}
+      town={data?.profile.municipality}
+      band={data ? <ProfileBand data={data} email={user.email} /> : null}
+    >
+      {data ? (
+        <ProfileView data={data} />
+      ) : (
+        <p role="alert" className="font-medium text-[var(--danger)]">
+          Your profile could not be loaded. Refresh to try again.
+        </p>
+      )}
     </CustomerShell>
   );
 }

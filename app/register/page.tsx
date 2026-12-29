@@ -1,9 +1,8 @@
-import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { BrandShell, headerLinkClass } from "@/components/brand-shell";
+import { BrandRoot } from "@/components/brand-shell";
 import { RegisterForm } from "@/components/register-form";
 import { emailForTicket, getCurrentUser } from "@/lib/auth/service";
 import { SIGNUP_TICKET_COOKIE } from "@/lib/auth/signup-codes";
@@ -20,27 +19,16 @@ async function RegisterContent() {
   const user = await getCurrentUser();
   if (user?.registrationCompleted) redirect("/dashboard");
   const confirmed = await emailForTicket((await cookies()).get(SIGNUP_TICKET_COOKIE)?.value);
+  // the form draws the whole page, because the paper beside it fills in while typing
   return <RegisterForm initialVerifiedEmail={confirmed} />;
 }
 
 export default function RegisterPage() {
   return (
-    <BrandShell
-      nav={
-        <Link
-          href="/login"
-          className={headerLinkClass}
-        >
-          Log in
-        </Link>
-      }
-    >
-      <main className="mx-auto max-w-xl px-5 pb-20 pt-6 sm:px-8">
-        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Create your account</h1>
-        <Suspense fallback={<p className="mt-6">Loading...</p>}>
-          <RegisterContent />
-        </Suspense>
-      </main>
-    </BrandShell>
+    <BrandRoot>
+      <Suspense fallback={<p className="p-6">Loading...</p>}>
+        <RegisterContent />
+      </Suspense>
+    </BrandRoot>
   );
 }

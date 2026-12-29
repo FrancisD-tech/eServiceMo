@@ -18,7 +18,7 @@ const inputClass =
   "aria-[invalid=true]:border-[var(--danger)]";
 
 const buttonClass =
-  "w-full rounded-md bg-[var(--ink)] px-5 py-3 text-base font-medium text-white hover:bg-[#1b4552] " +
+  "w-full rounded-md bg-[var(--ink)] px-5 py-3 text-base font-medium text-white auth-button " +
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--teal)] " +
   "disabled:cursor-not-allowed disabled:opacity-50";
 

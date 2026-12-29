@@ -172,6 +172,19 @@ export function checkAnyAddress(
   return { barangay, municipality, province };
 }
 
+export type HomeAddress = { addressLine: string; barangay: string; municipality: string; province: string; pin: Pin | null };
+
+// A customer's home address, when they change it in Profile.
+export function validateHomeAddress(body: unknown): Validated<HomeAddress> {
+  const b = asRecord(body);
+  const errors: FieldErrors = {};
+  const addressLine = checkText(asString(b.addressLine), errors, "addressLine", "Street or landmark", 3, 200);
+  const rest = checkAnyAddress(b, errors);
+  const pin = checkPin(b.latitude, b.longitude, errors, "pin", "anywhere");
+  if (Object.keys(errors).length > 0) return { ok: false, errors };
+  return { ok: true, value: { addressLine, ...rest, pin } };
+}
+
 export function validateRegistration(body: unknown): Validated<RegistrationDetails> {
   const b = asRecord(body);
   const errors: FieldErrors = {};

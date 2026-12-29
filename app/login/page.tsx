@@ -3,40 +3,46 @@ import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { BrandShell, headerLinkClass } from "@/components/brand-shell";
+import { AuthFrame, SampleJob } from "@/components/auth/auth-frame";
+import { BrandRoot, headerLinkClass } from "@/components/brand-shell";
 import { LoginForm } from "@/components/login-form";
 import { getCurrentUser } from "@/lib/auth/service";
 
 export const metadata = { title: "Log in | eServiceMo" };
 
-// Reads the session, so it has to be inside <Suspense>.
-// Signed in and registered: go to the dashboard.
-// Signed in but not done registering: back to the register form.
+// Reads the login cookie, so it sits inside <Suspense> (needed when
+// cacheComponents is on).
+//  - already registered and signed in: go to the dashboard
+//  - signed in but never finished registering: go back to the register form
 async function LoginContent() {
+  // Wait for the real request before reading the session (the auth library
+  // reads the clock, which Next does not allow while prerendering).
   await connection();
   const user = await getCurrentUser();
   if (user?.registrationCompleted) redirect("/dashboard");
   if (user) redirect("/register");
-  // set right after sign up, so the email is already filled in
+  // set after sign up or a password change, so the email is filled in
   const signupEmail = (await cookies()).get("signup_email")?.value ?? "";
   return <LoginForm defaultEmail={signupEmail.slice(0, 254)} />;
 }
 
 export default function LoginPage() {
   return (
-    <BrandShell
-      nav={
-        <Link href="/register" className={headerLinkClass}>
-          Create account
-        </Link>
-      }
-    >
-      <main className="mx-auto max-w-sm px-5 pb-20 pt-10 sm:px-0">
-        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Log in</h1>
+    <BrandRoot>
+      <AuthFrame
+        title="Log in"
+        lead="Every job, from request to fully paid"
+        paper={<SampleJob />}
+        nav={
+          <Link href="/register" className={headerLinkClass}>
+            Create account
+          </Link>
+        }
+      >
         <Suspense fallback={<p className="mt-6">Loading...</p>}>
           <LoginContent />
         </Suspense>
-      </main>
-    </BrandShell>
+      </AuthFrame>
+    </BrandRoot>
   );
 }

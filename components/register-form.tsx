@@ -1,8 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { AddressFields } from "@/components/address-fields";
+import { AuthFrame, Paper } from "@/components/auth/auth-frame";
+import { headerLinkClass } from "@/components/brand-shell";
 import { LocationPicker } from "@/components/location-picker";
 import { PasswordInput } from "@/components/password-input";
 import { formatPin, type Pin } from "@/lib/geo";
@@ -43,7 +46,7 @@ const inputClass =
   "aria-[invalid=true]:border-[var(--danger)] read-only:bg-[var(--glass)]";
 
 const buttonClass =
-  "inline-flex min-h-11 items-center justify-center rounded-md bg-[var(--ink)] px-5 py-3 text-base font-medium text-white hover:bg-[#1b4552] " +
+  "inline-flex min-h-11 items-center justify-center rounded-md bg-[var(--ink)] px-5 py-3 text-base font-medium text-white auth-button " +
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--teal)] " +
   "disabled:cursor-not-allowed disabled:opacity-50";
 
@@ -137,7 +140,9 @@ function Progress({ step }: { step: Step }) {
       <ol aria-hidden="true" className="mt-2 grid grid-cols-4 gap-2">
         {([1, 2, 3, 4] as Step[]).map((s) => (
           <li key={s}>
-            <span className={`block h-1.5 rounded-full ${s <= step ? "bg-[var(--teal)]" : "bg-[var(--rule)]"}`} />
+            <span className="block h-2 overflow-hidden rounded-full bg-[var(--rule)]/60">
+              <span className={`block h-full origin-left rounded-full bg-[var(--teal)] transition-transform duration-500 ease-out motion-reduce:transition-none ${s <= step ? "scale-x-100" : "scale-x-0"}`} />
+            </span>
             <span className={`mt-1 block text-xs ${s === step ? "font-semibold" : ""}`}>{STEP_NAMES[s]}</span>
           </li>
         ))}
@@ -363,8 +368,39 @@ export function RegisterForm({ initialVerifiedEmail = null }: { initialVerifiedE
     </h2>
   );
 
-    if (created) {
-    return (
+  // The page around the form. The paper on the left copies what they type;
+  // it never shows the password.
+  const frame = (content: React.ReactNode) => (
+    <AuthFrame
+      title="Create your account"
+      lead={isBusiness ? "Fill this in once, then start taking bookings" : "Fill this in once, then book anytime"}
+      wide
+      nav={
+        <Link href="/login" className={headerLinkClass}>
+          Log in
+        </Link>
+      }
+      paper={
+        <Paper
+          title="Your account"
+          rows={[
+            { label: "Email", value: email },
+            { label: "Account", value: step > 1 ? (isBusiness ? "Business" : "Customer") : "" },
+            { label: isBusiness ? "Business" : "Name", value: (isBusiness ? values.businessName : values.fullName) ?? "" },
+            { label: "Mobile", value: values.phone ?? "" },
+            { label: "Address", value: isBusiness ? (values.businessBarangay ? `${values.businessBarangay}, Ipil` : "") : [values.barangay, values.municipality].filter(Boolean).join(", ") },
+            { label: "Password", value: matches && rules.length && rules.letterAndNumber ? "Set" : "" },
+          ]}
+          stamp={created ? "Account created" : step > 1 ? "Email confirmed" : null}
+        />
+      }
+    >
+      {content}
+    </AuthFrame>
+  );
+
+  if (created) {
+    return frame(
       <div role="status" className="mt-6 rounded-lg border border-[var(--teal)] bg-white p-5">
         <div className="flex items-start gap-3">
           <svg aria-hidden="true" viewBox="0 0 20 20" className="mt-0.5 h-6 w-6 shrink-0 text-[var(--teal)]" fill="none" stroke="currentColor" strokeWidth="2.2">
@@ -382,13 +418,13 @@ export function RegisterForm({ initialVerifiedEmail = null }: { initialVerifiedE
     );
   }
 
-  return (
+  return frame(
     <div>
       <Progress step={step} />
 
       {/* step 1 */}
       {step === 1 ? (
-        <div className="mt-6 space-y-5">
+        <div className="auth-step mt-6 space-y-5">
           {heading("Confirm your email")}
           <p>We&apos;ll email you a code. Once your email is confirmed, you&apos;ll fill in your details.</p>
           <div>
@@ -483,7 +519,7 @@ export function RegisterForm({ initialVerifiedEmail = null }: { initialVerifiedE
 
       {/* steps 2 to 4 are one form */}
       {step > 1 ? (
-        <form onSubmit={submit} noValidate className="mt-6 space-y-6">
+        <form key={step} onSubmit={submit} noValidate className="auth-step mt-6 space-y-6">
           {confirmedBanner ? (
             <div role="status" className="flex items-start gap-3 rounded-lg border border-[var(--teal)] bg-white p-4">
               <svg aria-hidden="true" viewBox="0 0 20 20" className="mt-0.5 h-5 w-5 shrink-0 text-[var(--teal)]" fill="none" stroke="currentColor" strokeWidth="2.2">
@@ -517,8 +553,8 @@ export function RegisterForm({ initialVerifiedEmail = null }: { initialVerifiedE
                   ).map(([value, text, sub]) => (
                     <label
                       key={value}
-                      className={`flex cursor-pointer gap-3 rounded-lg border p-4 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--teal)] ${
-                        accountType === value ? "border-[var(--ink)] bg-white" : "border-[var(--rule)]"
+                      className={`flex cursor-pointer gap-3 rounded-lg border p-4 transition-colors duration-300 has-focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--teal)] ${
+                        accountType === value ? "border-[var(--ink)] bg-[var(--carbon)]" : "border-[var(--rule)] bg-white hover:border-[var(--ink)]"
                       }`}
                     >
                       <input

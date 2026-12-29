@@ -20,7 +20,7 @@ const inputClass =
   "aria-[invalid=true]:border-[var(--danger)] read-only:bg-[var(--glass)]";
 
 const buttonClass =
-  "w-full rounded-md bg-[var(--ink)] px-5 py-3 text-base font-medium text-white hover:bg-[#1b4552] " +
+  "w-full rounded-md bg-[var(--ink)] px-5 py-3 text-base font-medium text-white auth-button" +
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--teal)] " +
   "disabled:cursor-not-allowed disabled:opacity-50";
 
@@ -161,7 +161,7 @@ export function ForgotPasswordForm() {
 
   if (step === "email") {
     return (
-      <form onSubmit={sendCode} className="mt-6 space-y-5" noValidate>
+      <form onSubmit={sendCode} className="auth-step mt-6 space-y-5" noValidate>
         <p>Enter the email you registered with. We&apos;ll send you a code to set a new password.</p>
         <div>
           <label htmlFor="email" className="text-sm font-medium">
@@ -196,7 +196,7 @@ export function ForgotPasswordForm() {
   }
 
   return (
-    <form onSubmit={resetPassword} className="mt-6 space-y-5" noValidate>
+    <form onSubmit={resetPassword} className="auth-step mt-6 space-y-5" noValidate>
       <div className="rounded-md border border-[var(--rule)] bg-white p-4">
         <p role="status">{notice}</p>
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">

@@ -1,3 +1,4 @@
+import { OPEN_STATUSES, STATUS_INFO } from "@/lib/bookings/status";
 import { loadRatingSummaries, type RatingSummary } from "@/lib/ratings";
 import { createClient } from "@/lib/supabase/server";
 import { isPhoneStatus, type PhoneStatus } from "@/lib/phone";
@@ -29,9 +30,23 @@ export type CustomerHomeData = {
   };
     partners: { id: string; name: string; barangay: string | null; tradeSlug: string | null; logoPath: string | null; rating: RatingSummary | null }[];
   partnersError: boolean;
-  /** Latest 3 bookings (home page only). */
+  /** The booking that matters most now (home page only). */
+  currentBooking: BookingListItem | null;
+  /** How many bookings wait for the customer to do something. */
+  needYou: number;
+  /** Latest 3 of the other bookings (home page only). */
   recentBookings: BookingListItem[];
 };
+
+const needsCustomer = (b: BookingListItem) => STATUS_INFO[b.status].customerTone === "action";
+
+// Something to do comes first, then a job that is happening, then a confirmed one.
+function rank(b: BookingListItem): number {
+  if (needsCustomer(b)) return 0;
+  if (b.status === "on_the_way" || b.status === "in_progress") return 1;
+  if (b.status === "scheduled" || b.status === "ready_to_schedule") return 2;
+  return 3;
+}
 
 type TradeEmbed = { slug: string } | { slug: string }[] | null;
 
@@ -63,7 +78,7 @@ export async function loadCustomerHome(
           .is("suspended_at", null)
           .order("name")
       : Promise.resolve({ data: [], error: null }),
-    includePartners ? listCustomerBookings(userId, 3) : Promise.resolve({ items: [], error: false }),
+    includePartners ? listCustomerBookings(userId, 50) : Promise.resolve({ items: [], error: false }),
     includePartners ? loadRatingSummaries() : Promise.resolve(new Map<string, RatingSummary>()),
   ]);
 
@@ -79,6 +94,9 @@ export async function loadCustomerHome(
   }
 
   const v = verificationRes.data;
+  const bookings = bookingsRes.items;
+  // the newest one wins when two are equally important
+  const current = bookings.filter((b) => OPEN_STATUSES.includes(b.status)).sort((a, b) => rank(a) - rank(b))[0] ?? null;
   return {
     profile: {
       fullName: profileRes.data.full_name,
@@ -106,6 +124,8 @@ export async function loadCustomerHome(
       return { id: row.id, name: row.name, barangay: row.barangay, tradeSlug: slug, logoPath: row.logo_path, rating: ratings.get(row.id) ?? null };
     }),
     partnersError: !!partnersRes.error,
-    recentBookings: bookingsRes.items,
+    currentBooking: current,
+    needYou: bookings.filter(needsCustomer).length,
+    recentBookings: bookings.filter((b) => b.id !== current?.id).slice(0, 3),
   };
 }

@@ -119,6 +119,8 @@ export type BookingListItem = {
   otherParty: string; // business name for customers, customer name for businesses
   preferredDate: string;
   preferredTime: string;
+  // the agreed date, once it is set
+  scheduledAt: string | null;
   barangay: string;
   quoteTotal: number | null;
   createdAt: string;
@@ -133,6 +135,7 @@ type ListRow = {
   customer_name: string;
   preferred_date: string;
   preferred_time: string;
+  scheduled_at: string | null;
   barangay: string;
   quote_total: number | string | null;
   created_at: string;
@@ -141,7 +144,7 @@ type ListRow = {
 };
 
 const LIST_COLUMNS =
-  "id, ref_no, status, service_name, customer_name, preferred_date, preferred_time, barangay, quote_total, created_at, updated_at";
+    "id, ref_no, status, service_name, customer_name, preferred_date, preferred_time, scheduled_at, barangay, quote_total, created_at, updated_at";
 
 function toListItem(r: ListRow, side: "customer" | "business"): BookingListItem {
   return {
@@ -152,6 +155,7 @@ function toListItem(r: ListRow, side: "customer" | "business"): BookingListItem 
     otherParty: side === "customer" ? (one(r.establishment ?? null)?.name ?? "Business") : r.customer_name,
     preferredDate: r.preferred_date,
     preferredTime: r.preferred_time.slice(0, 5),
+    scheduledAt: r.scheduled_at,
     barangay: r.barangay,
     quoteTotal: r.quote_total === null ? null : Number(r.quote_total),
     createdAt: r.created_at,

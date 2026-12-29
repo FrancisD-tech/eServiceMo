@@ -19,7 +19,7 @@ export function LogoutButtonPlain() {
           router.refresh();
         }
       }}
-      className="inline-flex min-h-11 items-center justify-center rounded-md border border-[var(--danger)] px-5 font-medium text-[var(--danger)] hover:bg-[var(--pink)]/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--teal)] disabled:opacity-60"
+      className="inline-flex min-h-12 items-center justify-center rounded-md border border-[var(--danger)] bg-white px-6 font-medium text-[var(--danger)] hover:bg-[var(--pink)]/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--teal)] disabled:opacity-60"
     >
       {busy ? "Logging out..." : "Log out"}
     </button>

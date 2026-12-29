@@ -10,8 +10,10 @@
     "test:auth": "node scripts/test-auth.mjs"
   },
   "dependencies": {
+    "@gsap/react": "^2.1.2",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
+    "gsap": "^3.15.1",
     "leaflet": "^1.9.4",
     "next": "16.5.1",
     "nodemailer": "^10.6.8",
