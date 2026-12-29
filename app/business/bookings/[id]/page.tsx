@@ -9,6 +9,7 @@ import { cateringLineDetail, cateringLineLabel, toBePriced } from "@/components/
 import { JobBill, JobProgress } from "@/components/bookings/job-parts";
 import { PhoneCheck } from "@/components/business/phone-check";
 import { Card, Facts, NextStep, PaymentList, QuoteDetails, RequestDetails, StatusBadge, SurveyDetails, Timeline } from "@/components/bookings/booking-parts";
+import { CostsCard } from "@/components/business/costs-card";
 import { CustomerShell } from "@/components/customer/customer-shell";
 import { loadBooking } from "@/lib/bookings/data";
 import { formatRef, isOnHold, manilaToday } from "@/lib/bookings/status";
@@ -16,8 +17,9 @@ import { bookingStyleOf } from "@/lib/trades";
 import { loadBusinessHome } from "@/lib/business/home";
 import { requireOwner } from "@/lib/business/session";
 import { BUSINESS_NAV } from "@/lib/nav";
+import { loadCosts } from "@/lib/reports";
 import { loadStaff } from "@/lib/staff";
-import { isDelivery, isJob, needsOf, skillsOf, workflowOf } from "@/lib/workflow";
+import { isDelivery, isJob, isStepLocked, needsOf, skillsOf, workflowOf } from "@/lib/workflow";
 import { loadScheduledTimes } from "@/lib/workflow/jobs";
 
 export const metadata = { title: "Booking | eServiceMo" };
@@ -38,6 +40,8 @@ async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
   const now = new Date().toISOString();
   const otherJobs = ["ready_to_schedule", "scheduled", "paused"].includes(b.status) ? await loadScheduledTimes(user.establishmentId, b.id) : [];
 
+  // the owner's private costs, from Confirmed until the end
+  const spent = isJob(b.status) ? await loadCosts(b.id) : null;
   // menu and catering bookings: start the quotation from what the customer picked
   const many = b.persons.length > 1;
   const cateringItems = b.persons.flatMap((p) => p.items).filter((i) => i.kind !== "service");
@@ -138,7 +142,7 @@ async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
             today={manilaToday()}
             delivery={isDelivery(b)}
             canPause={workflow.canPause}
-            steps={isJob(b.status) ? workflow.steps(b).map((s) => ({ ...s, done: !!b.checklist[s.key] })) : []}
+            steps={isJob(b.status) ? workflow.steps(b).map((s) => ({ ...s, done: !!b.checklist[s.key], locked: isStepLocked(s, b.status) })) : []}
             charges={b.charges}
             balance={b.balance}
             need={need}
@@ -148,6 +152,7 @@ async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
           <CustomerRatingCard bookingId={b.id} status={b.status} />
           <JobProgress b={b} side="business" />
           <JobBill b={b} />
+          {spent && !spent.error ? <CostsCard bookingId={b.id} costs={spent.costs} bill={b.finalTotal} paid={b.status === "completed"} /> : null}
           <RequestDetails b={b} tradeSlug={b.business?.tradeSlug ?? null} />
           <SurveyDetails b={b} />
           <QuoteDetails b={b} />

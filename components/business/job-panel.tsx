@@ -5,7 +5,7 @@ import { useState } from "react";
 import { CrewPreview } from "@/components/business/crew-panel";
 import { FieldError, dangerButton, inputClass, primaryButton, secondaryButton, sendJson } from "@/components/ui";
 import type { BookingCharge } from "@/lib/bookings/data";
-import { formatDateTime, type BookingStatus } from "@/lib/bookings/status";
+import { formatDateTime, manilaToday, type BookingStatus } from "@/lib/bookings/status";
 import { formatPeso } from "@/lib/business/format";
 import type { JobNeeds, StaffData } from "@/lib/dss";
 import { DELAY_REASONS } from "@/lib/workflow/reasons";
@@ -27,7 +27,7 @@ type Props = {
   today: string;
   delivery: boolean;
   canPause: boolean;
-  steps: { key: string; label: string; done: boolean }[];
+  steps: { key: string; label: string; done: boolean; locked: boolean; before?: boolean }[];
   charges: BookingCharge[];
   balance: number;
   // for the staff check in the date form
@@ -259,6 +259,47 @@ function ChargeForm({ run, busy }: { run: Run; busy: boolean }) {
   );
 }
 
+// "Our crew is leaving now". Asks first when it looks too early.
+function LeaveButton({ p, run, busy }: { p: Props; run: Run; busy: boolean }) {
+  const [asking, setAsking] = useState(false);
+  const missing = p.steps.filter((s) => s.before && !s.done).map((s) => s.label);
+  // is the job on a later day?
+  const early = () => !!p.scheduledAt && manilaToday(new Date(p.scheduledAt)) > manilaToday();
+  const leave = () => run({ action: "step", step: "on_the_way" });
+
+  if (!asking) {
+    return (
+      <button type="button" disabled={busy} onClick={() => (missing.length || early() ? setAsking(true) : leave())} className={`${primaryButton} w-full sm:w-auto`}>
+        {busy ? "Saving..." : "Our crew is leaving now"}
+      </button>
+    );
+  }
+  return (
+    <div role="group" aria-labelledby="leave-title" aria-describedby="leave-text" className="rounded-lg bg-[var(--glass)] p-4">
+      <p id="leave-title" className="font-semibold">
+        Is your crew really leaving now?
+      </p>
+      <div id="leave-text" className="mt-1 space-y-1">
+        {early() && p.scheduledAt ? (
+          <p>
+            The job is on <strong>{formatDateTime(p.scheduledAt)}</strong>, not today.
+          </p>
+        ) : null}
+        {missing.length ? <p>Not ticked yet: {missing.join(", ")}.</p> : null}
+        <p>The customer will be told that the crew is on the way. You can&apos;t undo this.</p>
+      </div>
+      <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+        <button type="button" autoFocus disabled={busy} onClick={() => setAsking(false)} className={secondaryButton}>
+          Not yet
+        </button>
+        <button type="button" disabled={busy} onClick={leave} className={primaryButton}>
+          {busy ? "Saving..." : "Yes, they are leaving"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function JobPanel(p: Props) {
   const { busy, error, run } = useJob(p.bookingId);
   const step = (name: string, label: string) => (
@@ -297,13 +338,13 @@ export function JobPanel(p: Props) {
     title = "Prepare for the job";
     main = (
       <div className="space-y-4">
-        {offer ?? <p>Scheduled for {p.scheduledAt ? <strong>{formatDateTime(p.scheduledAt)}</strong> : "a date"}. Tap the button when your crew leaves.</p>}
+        {offer ?? <p>Scheduled for {p.scheduledAt ? <strong>{formatDateTime(p.scheduledAt)}</strong> : "a date"}. Tap the button only when your crew leaves.</p>}
         {offer ? (
           <button type="button" disabled={busy} onClick={() => run({ action: "schedule", at: p.scheduledAt, note: "" })} className={`${secondaryButton} w-full sm:w-auto`}>
             Keep the current date{p.scheduledAt ? `, ${formatDateTime(p.scheduledAt)}` : ""}
           </button>
         ) : (
-          step("on_the_way", "We are on the way")
+          <LeaveButton p={p} run={run} busy={busy} />
         )}
         <More summary={offer ? "Offer a different date" : "Move the date"}>
           <ScheduleForm p={p} run={run} busy={busy} />
@@ -311,14 +352,14 @@ export function JobPanel(p: Props) {
       </div>
     );
   } else if (p.status === "on_the_way") {
-    title = "On the way";
-    main = p.delivery ? step("done", "Food delivered") : step("start", "Start the work");
+    title = "Crew on the way";
+    main = p.delivery ? step("done", "Food delivered") : step("start", "Crew arrived, start the work");
   } else if (p.status === "in_progress") {
     title = "Work in progress";
     main = (
       <div className="space-y-4">
         {undone ? <p className="text-sm">{undone === 1 ? "1 step is" : `${undone} steps are`} not ticked yet.</p> : null}
-        {step("done", "Mark as done")}
+        {step("done", "Work is finished")}
         {p.canPause ? (
           <More summary="Pause and continue another day">
             <ReasonForm id="pause" action="pause" button="Pause the job" run={run} busy={busy} />
@@ -377,10 +418,16 @@ export function JobPanel(p: Props) {
             <ul className="mt-1">
               {p.steps.map((s) => (
                 <li key={s.key}>
-                  <label className="flex min-h-11 cursor-pointer items-center gap-3">
-                    <input type="checkbox" checked={s.done} disabled={busy} onChange={() => run({ action: "check", item: s.key, done: !s.done })} className="h-5 w-5 shrink-0 accent-[var(--teal)]" />
+                  {/* a step ticked too early can still be unticked */}
+                  <label className={`flex min-h-11 items-center gap-3 ${s.locked && !s.done ? "text-[var(--ink)]/70" : "cursor-pointer"}`}>
+                    <input type="checkbox" checked={s.done} disabled={busy || (s.locked && !s.done)} aria-describedby={s.locked ? `${s.key}-lock` : undefined} onChange={() => run({ action: "check", item: s.key, done: !s.done })} className="h-5 w-5 shrink-0 accent-[var(--teal)]" />
                     <span className="[overflow-wrap:anywhere]">{s.label}</span>
                   </label>
+                  {s.locked ? (
+                    <p id={`${s.key}-lock`} className={`-mt-1 mb-2 pl-8 text-sm ${s.done ? "font-medium text-[var(--danger)]" : ""}`}>
+                      {s.done ? "Ticked too early. Please untick it." : "You can tick this after the crew arrives"}
+                    </p>
+                  ) : null}
                 </li>
               ))}
             </ul>

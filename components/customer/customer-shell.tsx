@@ -43,7 +43,7 @@ export function CustomerShell({
 }) {
   return (
     <BrandRoot>
-      <div className="bg-[var(--ink)] text-white">
+      <div className="bg-[var(--ink)] text-white print:hidden">
         <header className="relative mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           <div className="flex min-w-0 items-center gap-3 md:gap-6">
             <Link
@@ -56,7 +56,7 @@ export function CustomerShell({
               eServiceMo
             </Link>
             {barangay ? (
-              <span className="hidden items-center gap-1.5 rounded-full border border-white/25 px-3 py-1 text-sm text-white/90 sm:inline-flex">
+              <span className={`hidden items-center gap-1.5 rounded-full border border-white/25 px-3 py-1 text-sm text-white/90 sm:inline-flex ${navItems.length > 4 ? "md:hidden" : ""}`}>
                 <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z" />
                   <circle cx="12" cy="10" r="2.5" />

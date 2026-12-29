@@ -146,6 +146,14 @@ export function BusinessOverview({ data }: { data: BusinessHomeData }) {
             Open bookings
           </Link>
         </Card>
+
+        <Card title="Reports" id="reports-summary">
+          <p>Unpaid balances, money received, jobs per worker and your busy months.</p>
+          <Link href="/business/reports" className={`${primaryButton} mt-4 w-full`}>
+            Open reports
+          </Link>
+        </Card>
+        
       </aside>
     </div>
   );

@@ -16,7 +16,7 @@ export function CustomerTopNav({ items = CUSTOMER_NAV }: { items?: NavItem[] }) 
             key={item.href}
             href={item.href}
             aria-current={active ? "page" : undefined}
-            className={`rounded-md px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--carbon)] ${
+            className={`${item.wideOnly ? "hidden lg:block " : ""}rounded-md px-2 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--carbon)] lg:px-3 ${
               active ? "text-[var(--carbon)] underline decoration-2 underline-offset-8" : "text-white/85 hover:text-white"
             }`}
           >
@@ -29,13 +29,14 @@ export function CustomerTopNav({ items = CUSTOMER_NAV }: { items?: NavItem[] }) 
 }
 
 // Bottom tab bar on phones (hidden when there is only one page).
-export function CustomerTabBar({ items = CUSTOMER_NAV }: { items?: NavItem[] }) {
+export function CustomerTabBar({ items: all = CUSTOMER_NAV }: { items?: NavItem[] }) {
   const path = usePathname();
+  const items = all.filter((i) => !i.wideOnly);
   if (items.length < 2) return null;
   return (
     <nav
       aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--rule)] bg-white md:hidden"
+      className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--rule)] bg-white md:hidden print:hidden"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
       <ul className="grid" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>

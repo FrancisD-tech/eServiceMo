@@ -7,7 +7,7 @@ import { beauty } from "@/lib/workflow/beauty";
 import { catering } from "@/lib/workflow/catering";
 import { computer } from "@/lib/workflow/computer";
 import { glass } from "@/lib/workflow/glass";
-import type { Skill, Workflow } from "@/lib/workflow/types";
+import type { JobStep, Skill, Workflow } from "@/lib/workflow/types";
 
 // Each kind of business has its own file. To change one, edit only that file.
 const WORKFLOWS: Record<string, Workflow> = {
@@ -45,6 +45,7 @@ export function byPerson(crew: CrewMember[]): { id: string; name: string; parts:
 // from Confirmed until the balance is paid
 export const JOB_STATUSES: BookingStatus[] = ["ready_to_schedule", "scheduled", "on_the_way", "in_progress", "paused", "done", "balance_due", "balance_review"];
 export const isJob = (s: BookingStatus) => JOB_STATUSES.includes(s) || s === "completed";
-
+// true = too early to tick this step
+export const isStepLocked = (step: JobStep, status: BookingStatus) => !!step.atPlace && ["ready_to_schedule", "scheduled", "on_the_way"].includes(status);
 // catering booked with no crew and no decorator: the food is only delivered
 export const isDelivery = (b: Pick<BookingDetail, "wantsCrew" | "wantsDecor">) => b.wantsCrew === false && !b.wantsDecor;

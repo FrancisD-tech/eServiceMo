@@ -1,5 +1,7 @@
 import { failure, readJson, success } from "@/lib/http";
 import { ownerOrError } from "@/lib/business/api-auth";
+import { loadBooking } from "@/lib/bookings/data";
+import { isStepLocked, workflowOf } from "@/lib/workflow";
 import { rpcFailure } from "@/lib/bookings/errors";
 import { createClient } from "@/lib/supabase/server";
 
@@ -43,8 +45,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       return call("business_job_step", { p_booking_id: id, p_step: text(b.step), p_note: null });
     case "pause":
       return call("business_job_step", { p_booking_id: id, p_step: "pause", p_note: text(b.note) });
-    case "check":
+    case "check": {
+      // "Food served" can't be done before the work starts
+      if (b.done === true) {
+        const booking = await loadBooking(id, { establishmentId: auth.user.establishmentId });
+        if (!booking) return failure(404, "not_found", "That booking was not found.");
+        const item = workflowOf(booking.business?.tradeSlug).steps(booking).find((s) => s.key === text(b.item));
+        if (item && isStepLocked(item, booking.status)) return failure(409, "too_early", "You can tick this after the crew arrives.");
+      }
       return call("business_check_item", { p_booking_id: id, p_item: text(b.item), p_done: b.done === true });
+    }
     case "delay":
       return call("business_report_delay", { p_booking_id: id, p_note: text(b.note) });
     case "add_charge": {

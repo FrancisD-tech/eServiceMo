@@ -1,7 +1,7 @@
 import type { BookingDetail } from "@/lib/bookings/data";
 
-// One checklist item. The key is saved in the booking, so don't rename keys.
-export type JobStep = { key: string; label: string };
+// before = should be finished before the crew leaves; the owner gets a warning if not
+export type JobStep = { key: string; label: string; atPlace?: boolean; before?: boolean };
 
 // Something a worker can do. The key is saved with the staff, so don't rename keys.
 export type Skill = { key: string; label: string };

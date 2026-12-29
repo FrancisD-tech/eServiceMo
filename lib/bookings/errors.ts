@@ -47,6 +47,7 @@ const KNOWN: Record<string, { status: number; message: string; field?: string }>
   too_many_charges: { status: 400, message: "Up to 20 extra charges per booking." },
   charge_answered: { status: 409, message: "This charge was already answered or removed. Refresh the page." },
   charges_waiting: { status: 409, message: "The customer has not answered an extra charge yet. Wait for it or remove it." },
+  bad_costs: { status: 400, message: "Enter costs from 0 to 10,000,000." },
   bad_crew: { status: 409, message: "Someone in this crew is no longer on your staff. Refresh the page." },
   bad_equipment: { status: 409, message: "Some equipment is no longer on your list. Refresh the page." },
   rate_not_finished: { status: 409, message: "You can rate after the work is finished." },

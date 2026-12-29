@@ -4,26 +4,27 @@ import { Card } from "@/components/bookings/booking-parts";
 import type { BookingDetail } from "@/lib/bookings/data";
 import { formatDateTime, type BookingStatus } from "@/lib/bookings/status";
 import { formatPeso } from "@/lib/business/format";
-import { isDelivery, isJob, workflowOf } from "@/lib/workflow";
+import { isDelivery, isJob, isStepLocked, workflowOf } from "@/lib/workflow";
 
 type Stage = { label: string; from: BookingStatus[]; events: string[] };
 
-function stagesOf(b: BookingDetail): Stage[] {
+function stagesOf(b: BookingDetail, side: "customer" | "business"): Stage[] {
   const delivery = isDelivery(b);
   return [
     { label: "Date set", from: ["scheduled"], events: ["job_scheduled", "date_accepted"] },
-    { label: "On the way", from: ["on_the_way"], events: ["job_on_the_way"] },
-    ...(delivery ? [] : [{ label: "Work started", from: ["in_progress", "paused"] as BookingStatus[], events: ["job_in_progress"] }]),
-    { label: delivery ? "Delivered" : "Work finished", from: ["done", "balance_due", "balance_review"], events: ["job_done", "job_delivered"] },
+    { label: side === "customer" ? "Crew on the way to you" : "Crew on the way to the customer", from: ["on_the_way"], events: ["job_on_the_way"] },
+    ...(delivery ? [] : [{ label: "Crew arrived, work started", from: ["in_progress", "paused"] as BookingStatus[], events: ["job_in_progress"] }]),
+    { label: delivery ? "Food delivered" : "Work finished", from: ["done", "balance_due", "balance_review"], events: ["job_done", "job_delivered"] },
     { label: "Fully paid", from: ["completed"], events: ["job_completed"] },
   ];
 }
 
 export function JobProgress({ b, side }: { b: BookingDetail; side: "customer" | "business" }) {
   if (!isJob(b.status)) return null;
-  const stages = stagesOf(b);
+  const stages = stagesOf(b, side);
   const now = stages.findIndex((s) => s.from.includes(b.status)); // -1 while only confirmed
-  const steps = workflowOf(b.business?.tradeSlug).steps(b);
+  // a step ticked too early doesn't count as done
+  const steps = workflowOf(b.business?.tradeSlug).steps(b).map((s) => ({ ...s, doneAt: isStepLocked(s, b.status) ? undefined : b.checklist[s.key] }));
   const when = (kinds: string[]) => b.events.findLast((e) => kinds.includes(e.kind))?.createdAt;
   const stageNow = now < 0 ? "" : ` (now: ${b.status === "paused" ? "paused" : stages[now].label.toLowerCase()})`;
   const details = (
@@ -55,7 +56,7 @@ export function JobProgress({ b, side }: { b: BookingDetail; side: "customer" | 
             {steps.map((s) => (
               <li key={s.key} className="flex flex-wrap justify-between gap-x-4">
                 <span className="[overflow-wrap:anywhere]">{s.label}</span>
-                <span className={`text-sm ${b.checklist[s.key] ? "text-[var(--teal)]" : ""}`}>{b.checklist[s.key] ? `Done, ${formatDateTime(b.checklist[s.key])}` : "Not yet"}</span>
+                <span className={`text-sm ${s.doneAt ? "text-[var(--teal)]" : ""}`}>{s.doneAt ? `Done, ${formatDateTime(s.doneAt)}` : "Not yet"}</span>
               </li>
             ))}
           </ul>

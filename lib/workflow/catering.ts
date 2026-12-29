@@ -14,11 +14,11 @@ export const busiest = (skills: (string | null)[]): BusyLevel => (skills.length 
 export const catering: Workflow = {
   canPause: false,
   steps: (b) => [
-    { key: "supplies", label: "Supplies bought" },
-    { key: "cooking", label: "Food cooked" },
-    ...(b.wantsDecor ? [{ key: "decorating", label: "Venue decorated" }] : []),
+    { key: "supplies", label: "Supplies bought", before: true },
+    { key: "cooking", label: "Food cooked", before: true },
+    ...(b.wantsDecor ? [{ key: "decorating", label: "Venue decorated", atPlace: true }] : []),
     // false = the customer said no crew; null = booked before we asked
-    ...(b.wantsCrew !== false ? [{ key: "serving", label: "Food served" }] : []),
+    ...(b.wantsCrew !== false ? [{ key: "serving", label: "Food served", atPlace: true }] : []),
   ],
   // add as many cooks as the business has
   skills: [
