@@ -56,15 +56,14 @@ export function ProfileBand({ data, email, phoneCode }: { data: CustomerHomeData
           </h2>
           <dl>
             <Row label="Mobile">
-              <PhoneForm phone={profile.phone} status={profile.phoneStatus} />
-
-            {/* a new number starts with a fresh form */}
-              {profile.phone && profile.phoneStatus === "unconfirmed" && phoneCode?.hasBooking ? (
-                <div className="mt-3 font-normal">
-                  <PhoneCodeForm key={profile.phone} phone={profile.phone} state={phoneCode} refreshWhenDone />
-                </div>
-              ) : null}
-              
+              <PhoneForm phone={profile.phone} status={profile.phoneStatus}>
+                {/* a new number starts with a fresh form */}
+                {profile.phone && profile.phoneStatus === "unconfirmed" && phoneCode?.hasBooking ? (
+                  <div className="mt-3 font-normal">
+                    <PhoneCodeForm key={profile.phone} phone={profile.phone} state={phoneCode} refreshWhenDone />
+                  </div>
+                ) : null}
+              </PhoneForm>
             </Row>
             <Row label="Email">{email ?? "Not set"}</Row>
             <Row label="Address">

@@ -1,10 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { FieldError, inputClass, primaryButton, secondaryButton, sendJson } from "@/components/ui";
 import { PH_MOBILE_HINT, checkPhMobile, formatPhMobile, type PhoneStatus } from "@/lib/phone";
 
+// The customer's mobile number in Profile: its status, and a form to change it.
 
 const STATUS: Record<PhoneStatus, { text: string; cls: string }> = {
   confirmed: { text: "Number confirmed", cls: "bg-[var(--teal)] text-white" },
@@ -17,8 +18,10 @@ export function PhoneStatusBadge({ status }: { status: PhoneStatus }) {
   return <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-sm font-medium ${s.cls}`}>{s.text}</span>;
 }
 
-export function PhoneForm({ phone, status }: { phone: string | null; status: PhoneStatus }) {
+// children: the "send code" part. It is about the saved number, so it hides while they type a new one.
+export function PhoneForm({ phone, status, children }: { phone: string | null; status: PhoneStatus; children?: React.ReactNode }) {
   const router = useRouter();
+  const [refreshing, startRefresh] = useTransition();
   const [open, setOpen] = useState(status === "wrong");
   const [value, setValue] = useState("");
   const [error, setError] = useState("");
@@ -38,7 +41,7 @@ export function PhoneForm({ phone, status }: { phone: string | null; status: Pho
       setSaved("Saved. Businesses will see your new number.");
       setOpen(false);
       setValue("");
-      router.refresh();
+      startRefresh(() => router.refresh());
       return;
     }
     setError(json?.error?.fields?.phone ?? json?.error?.message ?? "Could not save. Please try again.");
@@ -103,6 +106,8 @@ export function PhoneForm({ phone, status }: { phone: string | null; status: Pho
           Change number
         </button>
       )}
+      {/* only hidden, so a code they already sent is still there after Cancel */}
+      {children ? <div hidden={open || refreshing}>{children}</div> : null}
     </div>
   );
 }
