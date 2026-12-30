@@ -1,7 +1,7 @@
 import { CustomerRatingCard } from "@/components/ratings/rating-parts";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
+import { PageSkeleton } from "@/components/page-skeleton"; import { Suspense } from "react";
 import { BusinessBookingActions } from "@/components/business/booking-actions";
 import { CrewPanel } from "@/components/business/crew-panel";
 import { JobPanel } from "@/components/business/job-panel";
@@ -188,7 +188,7 @@ async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
 
 export default function Page(props: { params: Promise<{ id: string }> }) {
   return (
-    <Suspense fallback={<p className="p-6">Loading...</p>}>
+    <Suspense fallback={<PageSkeleton />}>
       <BookingPage params={props.params} />
     </Suspense>
   );

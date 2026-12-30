@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { Suspense } from "react";
+import { PageSkeleton } from "@/components/page-skeleton"; import { Suspense } from "react";
 import { Card, PolicyFacts } from "@/components/bookings/booking-parts";
 import { BookingRequestForm } from "@/components/customer/booking-request-form";
 import { CustomerShell } from "@/components/customer/customer-shell";
@@ -69,7 +69,7 @@ async function BookPage({ params }: { params: Promise<{ serviceId: string }> }) 
 
 export default function Page(props: { params: Promise<{ serviceId: string }> }) {
   return (
-    <Suspense fallback={<p className="p-6">Loading...</p>}>
+    <Suspense fallback={<PageSkeleton />}>
       <BookPage params={props.params} />
     </Suspense>
   );

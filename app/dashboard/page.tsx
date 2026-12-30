@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { Suspense } from "react";
+import { PageSkeleton } from "@/components/page-skeleton"; import { Suspense } from "react";
 import { BrandShell } from "@/components/brand-shell";
 import { BusinessBand, BusinessOverview } from "@/components/business/business-overview";
 import { CustomerHome, CustomerHomeBand } from "@/components/customer/customer-home";
@@ -98,7 +98,7 @@ async function Home() {
 
 export default function DashboardPage() {
   return (
-    <Suspense fallback={<p className="p-6">Loading...</p>}>
+    <Suspense fallback={<PageSkeleton />}>
       <Home />
     </Suspense>
   );

@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { PageSkeleton } from "@/components/page-skeleton"; import { Suspense } from "react";
 import { BookingListCard } from "@/components/bookings/booking-parts";
 import { CustomerShell } from "@/components/customer/customer-shell";
 import { listBusinessBookings, type BookingListItem } from "@/lib/bookings/data";
@@ -75,7 +75,7 @@ async function Bookings() {
 
 export default function BusinessBookingsPage() {
   return (
-    <Suspense fallback={<p className="p-6">Loading...</p>}>
+    <Suspense fallback={<PageSkeleton />}>
       <Bookings />
     </Suspense>
   );

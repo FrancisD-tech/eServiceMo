@@ -3,7 +3,7 @@ import { RatingLine } from "@/components/ratings/stars";
 import { loadBusinessRatings } from "@/lib/ratings";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
+import { PageSkeleton } from "@/components/page-skeleton"; import { Suspense } from "react";
 import { Card, PolicyFacts } from "@/components/bookings/booking-parts";
 import { CustomerShell } from "@/components/customer/customer-shell";
 import { BusinessLogo } from "@/components/business-logo";
@@ -304,7 +304,7 @@ async function BusinessPage({ params }: { params: Promise<{ id: string }> }) {
 
 export default function Page(props: { params: Promise<{ id: string }> }) {
   return (
-    <Suspense fallback={<p className="p-6">Loading...</p>}>
+    <Suspense fallback={<PageSkeleton />}>
       <BusinessPage params={props.params} />
     </Suspense>
   );

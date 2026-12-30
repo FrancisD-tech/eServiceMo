@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { PageSkeleton } from "@/components/page-skeleton"; import { Suspense } from "react";
 import { PoliciesForm } from "@/components/business/policies-form";
 import { CustomerShell } from "@/components/customer/customer-shell";
 import { loadOwnPolicies } from "@/lib/bookings/data";
@@ -38,7 +38,7 @@ async function Policies() {
 
 export default function PoliciesPage() {
   return (
-    <Suspense fallback={<p className="p-6">Loading...</p>}>
+    <Suspense fallback={<PageSkeleton />}>
       <Policies />
     </Suspense>
   );

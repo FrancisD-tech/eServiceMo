@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { Suspense } from "react";
+import { PageSkeleton } from "@/components/page-skeleton"; import { Suspense } from "react";
 import { BrandRoot } from "@/components/brand-shell";
 import { RegisterForm } from "@/components/register-form";
 import { emailForTicket, getCurrentUser } from "@/lib/auth/service";

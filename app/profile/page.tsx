@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { PageSkeleton } from "@/components/page-skeleton"; import { Suspense } from "react";
 import { CustomerShell } from "@/components/customer/customer-shell";
 import { ProfileBand, ProfileView } from "@/components/customer/profile-view";
 import { loadCustomerHome } from "@/lib/customer/home";
@@ -31,7 +31,7 @@ async function Profile() {
 
 export default function ProfilePage() {
   return (
-    <Suspense fallback={<p className="p-6">Loading...</p>}>
+    <Suspense fallback={<PageSkeleton />}>
       <Profile />
     </Suspense>
   );

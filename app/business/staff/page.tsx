@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Suspense } from "react";
+import { PageSkeleton } from "@/components/page-skeleton"; import { Suspense } from "react";
 import { EquipmentManager } from "@/components/business/equipment-manager";
 import { StaffManager } from "@/components/business/staff-manager";
 import { CustomerShell } from "@/components/customer/customer-shell";
@@ -60,7 +60,7 @@ async function Staff() {
 
 export default function StaffPage() {
   return (
-    <Suspense fallback={<p className="p-6">Loading...</p>}>
+    <Suspense fallback={<PageSkeleton />}>
       <Staff />
     </Suspense>
   );

@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { PageSkeleton } from "@/components/page-skeleton"; import { Suspense } from "react";
 import { CateringManager } from "@/components/business/catering-manager";
 import { ServicesManager } from "@/components/business/services-manager";
 import { BUSINESS_NAV } from "@/lib/nav";
@@ -38,7 +38,7 @@ async function Services() {
 
 export default function ServicesPage() {
   return (
-    <Suspense fallback={<p className="p-6">Loading...</p>}>
+    <Suspense fallback={<PageSkeleton />}>
       <Services />
     </Suspense>
   );

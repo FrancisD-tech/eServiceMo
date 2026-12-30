@@ -1,6 +1,6 @@
 import Form from "next/form";
 import Link from "next/link";
-import { Suspense } from "react";
+import { PageSkeleton } from "@/components/page-skeleton"; import { Suspense } from "react";
 import { StatusBadge } from "@/components/bookings/booking-parts";
 import { PrintButton } from "@/components/business/print-button";
 import { ProfitReport } from "@/components/business/profit-report";
@@ -259,7 +259,7 @@ async function Reports({ searchParams }: { searchParams: Search }) {
 
 export default function ReportsPage({ searchParams }: { searchParams: Search }) {
   return (
-    <Suspense fallback={<p className="p-6">Loading...</p>}>
+    <Suspense fallback={<PageSkeleton />}>
       <Reports searchParams={searchParams} />
     </Suspense>
   );

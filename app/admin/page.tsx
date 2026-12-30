@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { PageSkeleton } from "@/components/page-skeleton";
 import { ReviewActions } from "@/components/admin/review-actions";
 import { ADMIN_NAV } from "@/lib/nav";
 import { CustomerShell } from "@/components/customer/customer-shell";
@@ -150,7 +151,7 @@ async function Reviews() {
 
 export default function AdminPage() {
   return (
-    <Suspense fallback={<p className="p-6">Loading...</p>}>
+    <Suspense fallback={<PageSkeleton />}>
       <Reviews />
     </Suspense>
   );

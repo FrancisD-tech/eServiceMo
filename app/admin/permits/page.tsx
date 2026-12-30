@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Suspense } from "react";
+import { PageSkeleton } from "@/components/page-skeleton"; import { Suspense } from "react";
 import { GraceDaysForm, PermitDateForm } from "@/components/admin/permit-tools";
 import { CustomerShell } from "@/components/customer/customer-shell";
 import { loadPermitsToWatch, type WatchedPermit } from "@/lib/admin/permits";
@@ -98,7 +98,7 @@ async function Permits() {
 
 export default function PermitsPage() {
   return (
-    <Suspense fallback={<p className="p-6">Loading...</p>}>
+    <Suspense fallback={<PageSkeleton />}>
       <Permits />
     </Suspense>
   );

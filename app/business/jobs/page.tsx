@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Suspense } from "react";
+import { PageSkeleton } from "@/components/page-skeleton"; import { Suspense } from "react";
 import { StatusBadge } from "@/components/bookings/booking-parts";
 import { CustomerShell } from "@/components/customer/customer-shell";
 import { formatDateTime, formatRef, manilaToday, type BookingStatus } from "@/lib/bookings/status";
@@ -108,7 +108,7 @@ async function Jobs() {
 
 export default function JobsPage() {
   return (
-    <Suspense fallback={<p className="p-6">Loading...</p>}>
+    <Suspense fallback={<PageSkeleton />}>
       <Jobs />
     </Suspense>
   );

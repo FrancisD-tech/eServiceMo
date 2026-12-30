@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
-import { Suspense } from "react";
+import { PageSkeleton } from "@/components/page-skeleton"; import { Suspense } from "react";
 import { AuthFrame, SampleJob } from "@/components/auth/auth-frame";
 import { BrandRoot, headerLinkClass } from "@/components/brand-shell";
 import { LoginForm } from "@/components/login-form";
