@@ -7,8 +7,8 @@ import { PH_MOBILE_HINT, checkPhMobile, formatPhMobile, type PhoneStatus } from 
 
 
 const STATUS: Record<PhoneStatus, { text: string; cls: string }> = {
-  confirmed: { text: "Confirmed by a business", cls: "bg-[var(--teal)] text-white" },
-  unconfirmed: { text: "Not yet confirmed", cls: "border border-[var(--rule)]" },
+  confirmed: { text: "Number confirmed", cls: "bg-[var(--teal)] text-white" },
+  unconfirmed: { text: "Not confirmed yet", cls: "border border-[var(--rule)]" },
   wrong: { text: "A business couldn't reach it", cls: "bg-[var(--danger)] text-white" },
 };
 

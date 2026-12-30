@@ -2,11 +2,13 @@ import Link from "next/link";
 import { AddressEditor } from "@/components/customer/address-editor";
 import { initialsOf } from "@/components/customer/customer-shell";
 import { LogoutButtonPlain } from "@/components/customer/logout-plain";
+import { PhoneCodeForm } from "@/components/customer/phone-code";
 import { PhoneForm } from "@/components/customer/phone-form";
 import { ScrollToHash } from "@/components/customer/scroll-to-hash";
 import { VerificationBadge, VerificationPanel } from "@/components/customer/verification-panel";
 import { formatDate } from "@/lib/bookings/status";
 import type { CustomerHomeData } from "@/lib/customer/home";
+import type { PhoneCodeState } from "@/lib/customer/phone-code";
 import { formatAddress } from "@/lib/locations";
 
 // Small animations for this page. They stop for people who turned on "reduce motion".
@@ -30,7 +32,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 // The dark area under the top bar: who they are, and their details as a card.
-export function ProfileBand({ data, email }: { data: CustomerHomeData; email: string | null }) {
+export function ProfileBand({ data, email, phoneCode }: { data: CustomerHomeData; email: string | null; phoneCode: PhoneCodeState | null }) {
   const { profile, verification: v } = data;
   const verified = v.status === "approved";
   return (
@@ -55,6 +57,14 @@ export function ProfileBand({ data, email }: { data: CustomerHomeData; email: st
           <dl>
             <Row label="Mobile">
               <PhoneForm phone={profile.phone} status={profile.phoneStatus} />
+
+            {/* a new number starts with a fresh form */}
+              {profile.phone && profile.phoneStatus === "unconfirmed" && phoneCode?.hasBooking ? (
+                <div className="mt-3 font-normal">
+                  <PhoneCodeForm key={profile.phone} phone={profile.phone} state={phoneCode} refreshWhenDone />
+                </div>
+              ) : null}
+              
             </Row>
             <Row label="Email">{email ?? "Not set"}</Row>
             <Row label="Address">

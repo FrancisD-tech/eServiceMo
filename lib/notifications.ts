@@ -14,6 +14,7 @@ const CUSTOMER: Record<string, string> = {
   id_sent: "Your ID was sent. We will check it soon",
   id_approved: "Your ID is approved. You can book now",
   id_rejected: "Your ID was not accepted. Please send it again",
+  number_confirmed: "Your mobile number is confirmed",
   requested: "Your booking request was sent",
   survey_scheduled: "The business will visit first",
   survey_moved: "The visit was moved",

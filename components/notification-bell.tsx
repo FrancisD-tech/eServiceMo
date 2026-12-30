@@ -50,10 +50,13 @@ export function NotificationBell() {
     const first = setTimeout(check, 0);
     const timer = setInterval(check, CHECK_EVERY);
     document.addEventListener("visibilitychange", check);
+    // another part of the page knows there is a new one
+    window.addEventListener("check-notifications", check);
     return () => {
       clearTimeout(first);
       clearInterval(timer);
       document.removeEventListener("visibilitychange", check);
+        window.removeEventListener("check-notifications", check);
     };
   }, [load, path]);
 

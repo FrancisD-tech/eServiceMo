@@ -7,10 +7,12 @@ import { CrewCard } from "@/components/bookings/crew-list";
 import { JobBill, JobProgress } from "@/components/bookings/job-parts";
 import { CustomerBookingActions } from "@/components/customer/booking-customer-actions";
 import { JobAnswers } from "@/components/customer/job-answers";
+import { PhoneCodeCard } from "@/components/customer/phone-code";
 import { CustomerShell } from "@/components/customer/customer-shell";
 import { loadBooking } from "@/lib/bookings/data";
-import { formatRef, isOnHold, manilaToday } from "@/lib/bookings/status";
+import { OPEN_STATUSES, formatRef, isOnHold, manilaToday } from "@/lib/bookings/status";
 import { loadCustomerHome } from "@/lib/customer/home";
+import { loadPhoneCode } from "@/lib/customer/phone-code";
 import { requireCustomer } from "@/lib/customer/session";
 import { formatBarangayLabel } from "@/lib/locations";
 
@@ -22,6 +24,11 @@ async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
   const [b, home] = await Promise.all([loadBooking(id, { customerId: user.id }), loadCustomerHome(user.id, { includePartners: false })]);
   if (!b) notFound();
   const onHold = isOnHold(b.status, !!b.business?.suspended);
+
+  // ask for the code only while the booking is open and the number is not confirmed
+  const phone = home?.profile.phoneStatus === "unconfirmed" && OPEN_STATUSES.includes(b.status) ? home.profile.phone : null;
+  const phoneCode = phone ? await loadPhoneCode() : null;
+
   const lastRejected = [...b.payments].reverse().find((p) => p.status === "rejected") ?? null;
 
   return (
@@ -54,6 +61,7 @@ async function BookingPage({ params }: { params: Promise<{ id: string }> }) {
             lastRejectedNote={b.status === "awaiting_down_payment" || (b.status === "balance_due" && lastRejected?.kind === "balance") ? (lastRejected?.reviewNotes ?? null) : null}
           />
           <JobAnswers bookingId={b.id} offerAt={b.offerAt} offerNote={b.offerNote} currentAt={b.scheduledAt} charges={b.charges.filter((c) => c.status === "pending")} />
+            {phone && phoneCode ? <PhoneCodeCard phone={phone} state={phoneCode} /> : null}
           <MyRatingCard bookingId={b.id} status={b.status} />
           <RatingPrompt bookingId={b.id} />
           <JobProgress b={b} side="customer" />
