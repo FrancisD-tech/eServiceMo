@@ -1,7 +1,12 @@
+"use client";
+
+import { usePathname } from "next/navigation";
+import { Suspense, useState } from "react";
 import { BrandRoot, LogoMark } from "@/components/brand-shell";
 
 // Shown while a signed-in page gets its data: the shape of the page, with a
 // light that moves across it. People who turned on "reduce motion" see it still.
+// The shape comes from the page address, see kindOf below.
 const STYLE = `
   @keyframes bone-light { from { background-position: 150% 0; } to { background-position: -50% 0; } }
   .bone { border-radius: 4px; background: linear-gradient(100deg, #dbe5e6 40%, #f3f8f8 50%, #dbe5e6 60%) 150% 0 / 200% 100% no-repeat #dbe5e6; }
@@ -16,7 +21,39 @@ const STYLE = `
   }
 `;
 
-type Kind = "page" | "home" | "tickets" | "profile";
+type Kind =
+  // customer
+  | "home"
+  | "tickets"
+  | "booking"
+  | "profile"
+  | "business"
+  // business and admin
+  | "overview"
+  | "cards"
+  | "rows"
+  | "search"
+  | "columns"
+  | "fields"
+  | "report"
+  // a title and two columns: one booking, booking forms, one account
+  | "page";
+
+// Which shape belongs to which page. A new page without a line here gets "page".
+function kindOf(path: string, isOwner: boolean): Kind {
+  if (path === "/dashboard") return isOwner ? "overview" : "home";
+  if (path === "/bookings") return "tickets";
+  if (path.startsWith("/bookings/")) return "booking";
+  if (path === "/profile") return "profile";
+  if (/^\/businesses\/[^/]+$/.test(path)) return "business";
+  if (path === "/business/bookings") return "cards";
+  if (path === "/business/reports") return "report";
+  if (path === "/business/policies") return "fields";
+  if (["/business/jobs", "/business/staff", "/business/services", "/admin/permits"].includes(path)) return "rows";
+  if (path === "/admin/customers" || path === "/admin/businesses") return "search";
+  if (path === "/admin") return "columns";
+  return "page";
+}
 
 function Bone({ className }: { className: string }) {
   return <div className={`bone ${className}`} />;
@@ -60,9 +97,34 @@ function CardBones({ lines = 3, className = "" }: { lines?: number; className?: 
   );
 }
 
+// The title on top, with a button beside it on some pages
+function Title({ button = false }: { button?: boolean }) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="min-w-0 flex-1">
+        <Bone className="h-9 w-52 max-w-full" />
+        <Bone className="mt-3 h-4 w-96 max-w-full" />
+      </div>
+      {button ? <Bone className="h-11 w-32" /> : null}
+    </div>
+  );
+}
+
+// One line of a list
+function Row({ className = "" }: { className?: string }) {
+  return (
+    <div className={`flex items-center justify-between gap-4 rounded-xl bg-white p-5 ${className}`}>
+      <div className="min-w-0 flex-1">
+        <Bone className="h-5 w-56 max-w-full" />
+        <Bone className="mt-3 h-4 w-80 max-w-full" />
+      </div>
+      <Bone className="h-7 w-24 !rounded-full" />
+    </div>
+  );
+}
+
 // The part that continues the dark top bar
 function Band({ kind }: { kind: Kind }) {
-  if (kind === "page") return null;
   if (kind === "tickets") {
     return (
       <div className="mx-auto max-w-5xl px-4 pb-8 pt-6 sm:px-6 sm:pb-10 sm:pt-10">
@@ -71,6 +133,68 @@ function Band({ kind }: { kind: Kind }) {
       </div>
     );
   }
+  if (kind === "overview" || kind === "business") {
+    return (
+      <div className="mx-auto max-w-5xl px-4 pb-8 pt-5 sm:px-6">
+        {kind === "business" ? <Bone className="mb-7 h-4 w-32" /> : null}
+        <div className="flex items-start gap-5">
+          <Bone className={kind === "business" ? "h-20 w-20 shrink-0 !rounded-2xl sm:h-32 sm:w-32" : "h-16 w-16 shrink-0 !rounded-2xl sm:h-20 sm:w-20"} />
+          <div className="min-w-0 flex-1">
+            <Bone className={`h-10 w-full ${kind === "business" ? "max-w-md" : "max-w-lg sm:mt-5"}`} />
+            {kind === "business" ? (
+              <>
+                <Bone className="mt-4 h-4 w-24" />
+                <Bone className="mt-3 h-4 w-40" />
+                <Bone className="mt-3 h-4 w-80 max-w-full" />
+              </>
+            ) : null}
+          </div>
+        </div>
+        {kind === "business" ? (
+          <div className="mt-6 flex gap-3">
+            <Bone className="h-12 w-36" />
+            <Bone className="h-12 w-44" />
+          </div>
+        ) : (
+          <Bone className="mt-4 h-7 w-64 max-w-full !rounded-full" />
+        )}
+      </div>
+    );
+  }
+  if (kind === "booking") {
+    return (
+      <div className="mx-auto max-w-5xl px-4 pb-9 pt-5 sm:px-6 sm:pb-12">
+        <Bone className="h-5 w-28" />
+        <div className="mt-7 grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,25rem)] lg:items-center lg:gap-12">
+          <div>
+            <Bone className="h-7 w-32 !rounded-full" />
+            <Bone className="mt-4 h-10 w-4/5 sm:h-14" />
+            <Bone className="mt-4 h-5 w-48 max-w-full" />
+            <Bone className="mt-5 h-5 w-full max-w-md" />
+            <Bone className="mt-6 h-11 w-48" />
+          </div>
+          <div className="on-white grid grid-cols-[6.5rem_minmax(0,1fr)] rounded bg-white sm:grid-cols-[9rem_minmax(0,1fr)]">
+            <div className="flex flex-col items-center gap-2.5 border-r-2 border-dashed border-[var(--ink)]/20 py-6">
+              <Bone className="h-3.5 w-16" />
+              <Bone className="h-14 w-16" />
+              <Bone className="h-5 w-16" />
+              <Bone className="h-3.5 w-12" />
+            </div>
+            <div className="flex flex-col justify-center p-4 sm:p-6">
+              <Bone className="h-4 w-24" />
+              <Bone className="mt-3 h-8 w-4/5" />
+            </div>
+          </div>
+        </div>
+        <div className="mt-9 grid grid-cols-5 gap-1.5">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <Bone key={i} className="h-2 !rounded-full" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+  if (kind !== "home" && kind !== "profile") return null;
   return (
     <div className="mx-auto grid max-w-5xl gap-8 px-4 pb-10 pt-6 sm:px-6 sm:pt-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)] lg:gap-12">
       <div className="lg:self-center">
@@ -108,7 +232,7 @@ function Content({ kind }: { kind: Kind }) {
   if (kind === "home") {
     return (
       <>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-[2.4fr_repeat(5,minmax(0,1fr))]">
           {[0, 1, 2, 3, 4, 5].map((i) => (
             <Bone key={i} className="h-28 lg:h-64" />
           ))}
@@ -134,11 +258,92 @@ function Content({ kind }: { kind: Kind }) {
       </div>
     );
   }
+  if (kind === "cards") {
+    return (
+      <>
+        <Title />
+        <Bone className="mt-8 h-6 w-44" />
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <CardBones lines={3} />
+          <CardBones lines={3} />
+        </div>
+        <Bone className="mt-9 h-6 w-52" />
+        <div className="bone-2 mt-4 grid gap-3 sm:grid-cols-2">
+          <CardBones lines={3} />
+          <CardBones lines={3} className="hidden sm:block" />
+        </div>
+      </>
+    );
+  }
+  if (kind === "rows" || kind === "search") {
+    return (
+      <>
+        <Title button={kind === "rows"} />
+        {kind === "search" ? (
+          <div className="mt-6 flex gap-3">
+            <Bone className="h-12 flex-1" />
+            <Bone className="h-12 w-24 sm:w-40" />
+            <Bone className="hidden h-12 w-24 sm:block" />
+          </div>
+        ) : null}
+        <div className="mt-7 space-y-3">
+          <Row />
+          <Row className="bone-2" />
+          <Row className="bone-2" />
+          <Row className="bone-3" />
+        </div>
+      </>
+    );
+  }
+  if (kind === "columns") {
+    return (
+      <>
+        <Title />
+        <div className="mt-8 grid gap-8 lg:grid-cols-2">
+          {[0, 1].map((i) => (
+            <div key={i} className="space-y-4">
+              <Bone className="h-6 w-44" />
+              <CardBones lines={4} />
+              <CardBones lines={4} className="bone-2" />
+            </div>
+          ))}
+        </div>
+      </>
+    );
+  }
+  if (kind === "fields" || kind === "report") {
+    return (
+      <>
+        <Title button={kind === "report"} />
+        {kind === "report" ? (
+          <div className="mt-6 grid gap-3 sm:grid-cols-3">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="rounded-xl bg-white p-5">
+                <Bone className="h-4 w-36 max-w-full" />
+                <Bone className="mt-3 h-7 w-24" />
+              </div>
+            ))}
+          </div>
+        ) : null}
+        <div className="mt-6 space-y-6">
+          <CardBones lines={4} />
+          <CardBones lines={3} className="bone-2" />
+          <CardBones lines={3} className="bone-3" />
+        </div>
+      </>
+    );
+  }
+  // two columns; pages with a dark top already have their title there
+  const titled = kind === "page";
   return (
     <>
-      <Bone className="h-9 w-64 max-w-full" />
-      <Bone className="mt-3 h-4 w-80 max-w-full" />
-      <div className="mt-7 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+      {titled ? (
+        <>
+          <Bone className="mb-5 h-4 w-28" />
+          <Title />
+        </>
+      ) : null}
+      <div className={`grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] ${titled ? "mt-7" : ""}`}>
         <div className="space-y-6">
           <CardBones lines={4} />
           <CardBones lines={3} className="bone-2" />
@@ -153,7 +358,7 @@ function Content({ kind }: { kind: Kind }) {
   );
 }
 
-export function PageSkeleton({ kind = "page" }: { kind?: Kind }) {
+function Skeleton({ kind }: { kind: Kind }) {
   return (
     <BrandRoot>
       <style>{STYLE}</style>
@@ -184,5 +389,21 @@ export function PageSkeleton({ kind = "page" }: { kind?: Kind }) {
         <div className="fixed inset-x-0 bottom-0 h-14 border-t border-[var(--rule)] bg-white md:hidden" />
       </div>
     </BrandRoot>
+  );
+}
+
+function SkeletonByAddress() {
+  const path = usePathname();
+  // Home and Overview share one address. The menu of the page we come from tells which one it is.
+  const [isOwner] = useState(() => typeof document !== "undefined" && !!document.querySelector('a[href="/business/bookings"]'));
+  return <Skeleton kind={kindOf(path, isOwner)} />;
+}
+
+// kind: the shape to use while the address is not known yet (first load of a page with an id)
+export function PageSkeleton({ kind = "page" }: { kind?: Kind }) {
+  return (
+    <Suspense fallback={<Skeleton kind={kind} />}>
+      <SkeletonByAddress />
+    </Suspense>
   );
 }
