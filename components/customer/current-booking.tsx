@@ -3,10 +3,10 @@ import { StatusBadge } from "@/components/bookings/booking-parts";
 import type { BookingListItem } from "@/lib/bookings/data";
 import { STATUS_INFO, formatDateLong, formatDateTime, formatRef, formatTime12, type BookingStatus } from "@/lib/bookings/status";
 
-const STAGES = ["Request", "Quotation", "Confirmed", "Job", "Paid"];
+export const STAGES = ["Request", "Quotation", "Confirmed", "Job", "Paid"];
 
 // how many of the 5 stages are reached
-function stageOf(status: BookingStatus): number {
+export function stageOf(status: BookingStatus): number {
   if (status === "requested" || status === "survey_scheduled") return 1;
   if (status === "quoted" || status === "awaiting_down_payment" || status === "down_payment_review") return 2;
   if (status === "ready_to_schedule" || status === "scheduled") return 3;
@@ -15,7 +15,7 @@ function stageOf(status: BookingStatus): number {
 }
 
 // the button says what to do next
-const BUTTON: Partial<Record<BookingStatus, string>> = {
+export const BUTTON: Partial<Record<BookingStatus, string>> = {
   quoted: "Check the quotation",
   awaiting_down_payment: "Pay the down payment",
   balance_due: "Pay the balance",
