@@ -1,15 +1,17 @@
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { PageSkeleton } from "@/components/page-skeleton"; import { Suspense } from "react";
+import { Suspense } from "react";
 import { BrandShell } from "@/components/brand-shell";
 import { BusinessBand, BusinessOverview } from "@/components/business/business-overview";
 import { CustomerHome, CustomerHomeBand } from "@/components/customer/customer-home";
-import { BUSINESS_NAV } from "@/lib/nav";
 import { CustomerShell } from "@/components/customer/customer-shell";
 import { LogoutButton } from "@/components/logout-button";
+import { PageSkeleton } from "@/components/page-skeleton";
 import { getCurrentUser } from "@/lib/auth/service";
 import { loadBusinessHome } from "@/lib/business/home";
+import { loadOwnerDay } from "@/lib/business/today";
 import { loadCustomerHome } from "@/lib/customer/home";
+import { BUSINESS_NAV } from "@/lib/nav";
 
 const roleLabel: Record<string, string> = {
   customer: "Customer",
@@ -45,6 +47,7 @@ async function Home() {
         name={user.fullName}
         email={user.email}
         barangay={data.profile.barangay}
+        town={data.profile.municipality}
         band={<CustomerHomeBand data={data} now={new Date()} />}
       >
         <CustomerHome data={data} />
@@ -55,7 +58,7 @@ async function Home() {
   if (user.role === "admin") redirect("/admin");
 
   if (user.role === "owner" && user.establishmentId) {
-    const data = await loadBusinessHome(user.establishmentId);
+    const [data, day] = await Promise.all([loadBusinessHome(user.establishmentId), loadOwnerDay(user.establishmentId)]);
     const shellProps = {
       name: user.fullName,
       email: user.email,
@@ -73,8 +76,8 @@ async function Home() {
       );
     }
     return (
-      <CustomerShell {...shellProps} barangay={data.establishment.barangay} band={<BusinessBand data={data} />}>
-        <BusinessOverview data={data} />
+      <CustomerShell {...shellProps} barangay={data.establishment.barangay} band={<BusinessBand data={data} day={day} now={new Date()} />}>
+        <BusinessOverview data={data} day={day} />
       </CustomerShell>
     );
   }

@@ -380,7 +380,7 @@ function Skeleton({ kind }: { kind: Kind }) {
             </span>
           </div>
           <div className="on-dark">
-            <Band kind={kind === "business" ? "profile" : kind} />
+            <Band kind={kind === "business" ? "profile" : kind === "overview" ? "home" : kind} />
           </div>
         </div>
         <div className="mx-auto max-w-5xl px-4 pb-28 pt-6 sm:px-6 md:pb-16">
