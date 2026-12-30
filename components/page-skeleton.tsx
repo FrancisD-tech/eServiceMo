@@ -46,6 +46,7 @@ function kindOf(path: string, isOwner: boolean): Kind {
   if (path.startsWith("/bookings/")) return "booking";
   if (path === "/profile") return "profile";
   if (/^\/businesses\/[^/]+$/.test(path)) return "business";
+    if (path.startsWith("/book/") || path.endsWith("/book")) return "business";
   if (path === "/business/bookings") return "cards";
   if (path === "/business/reports") return "report";
   if (path === "/business/policies") return "fields";
@@ -379,11 +380,11 @@ function Skeleton({ kind }: { kind: Kind }) {
             </span>
           </div>
           <div className="on-dark">
-            <Band kind={kind} />
+            <Band kind={kind === "business" ? "profile" : kind} />
           </div>
         </div>
         <div className="mx-auto max-w-5xl px-4 pb-28 pt-6 sm:px-6 md:pb-16">
-          <Content kind={kind} />
+          <Content kind={kind === "business" ? "rows" : kind} />
         </div>
         {/* where the menu is on phones */}
         <div className="fixed inset-x-0 bottom-0 h-14 border-t border-[var(--rule)] bg-white md:hidden" />

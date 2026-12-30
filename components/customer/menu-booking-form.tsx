@@ -2,29 +2,26 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { AddressFields } from "@/components/address-fields";
-import { LocationPicker } from "@/components/location-picker";
-import { FieldError, inputClass, primaryButton, sendJson } from "@/components/ui";
+import { Amount, formGrid, OrderPaper, Part, WhenFields, WherePart, type Where } from "@/components/customer/booking-form-parts";
+import { FieldError, inputClass, sendJson } from "@/components/ui";
 import { formatDuration, formatPeso, formatPrice, formatTimeRange, type Service } from "@/lib/business/format";
 import { groupByCategory } from "@/lib/business/menus";
 import { formatTotal, sumPicks, type Pick } from "@/lib/bookings/menu";
-import { formatWorkingDays, timeSlots, transportEstimate, type Policies } from "@/lib/bookings/policies";
-import { addDays, formatTime12 } from "@/lib/bookings/status";
-import { BOOKING_DAYS_AHEAD, MAX_SERVICES_PER_PERSON, validateMenuBooking } from "@/lib/bookings/validation";
+import { transportEstimate, type Policies } from "@/lib/bookings/policies";
+import { MAX_SERVICES_PER_PERSON, validateMenuBooking } from "@/lib/bookings/validation";
 import type { Pin } from "@/lib/geo";
-import { formatAddress } from "@/lib/locations";
 
-// Beauty booking. One sheet on the left (who, services, when, where),
-// and the total with the Send button on the right.
+// Beauty booking: people and services, when and where on the left,
+// the paper with the total and the Send button on the right.
 
 type Person = { label: string; picks: string[] };
-type Where = { addressLine: string; barangay: string; municipality: string; province: string };
 
 const toPick = (s: Service): Pick => ({ price: s.priceFrom, pricing: s.pricing, minMinutes: s.durationMinMinutes, maxMinutes: s.durationMinutes });
-const WHERE_KEYS = ["addressLine", "barangay", "municipality", "province", "pin", "landmark"];
 
 // "Me", or "Person 2" when no name was typed
 const nameOf = (p: Person, i: number) => p.label.trim() || `Person ${i + 1}`;
+const stepButton =
+  "flex h-11 w-11 items-center justify-center rounded-full text-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--teal)] disabled:opacity-30";
 
 export function MenuBookingForm({
   business,
@@ -43,7 +40,7 @@ export function MenuBookingForm({
   // the customer's home address, used unless they change it
   defaults: Where & { pin: Pin | null };
   // the business's policies, shown folded under the total
-  policyNode?: React.ReactNode;
+  policyNode: React.ReactNode;
 }) {
   const router = useRouter();
   const [persons, setPersons] = useState<Person[]>([{ label: "", picks: [] }]);
@@ -51,7 +48,6 @@ export function MenuBookingForm({
   const [when, setWhen] = useState({ preferredDate: "", preferredTime: "" });
   const [where, setWhere] = useState<Where>({ addressLine: defaults.addressLine, barangay: defaults.barangay, municipality: defaults.municipality, province: defaults.province });
   const [pin, setPin] = useState<Pin | null>(defaults.pin);
-  const [editWhere, setEditWhere] = useState(false);
   const [extra, setExtra] = useState({ landmark: "", notes: "" });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState("");
@@ -60,14 +56,9 @@ export function MenuBookingForm({
   const byId = new Map(services.map((s) => [s.id, s]));
   const groups = groupByCategory(services, tradeSlug);
   const max = policies.maxPersons;
-  const slots = timeSlots(policies.opensAt, policies.closesAt);
   const many = persons.length > 1;
   const current = persons[Math.min(active, persons.length - 1)];
   const ai = Math.min(active, persons.length - 1);
-
-  // address is folded into one line unless it's incomplete or has a problem
-  const addressMissing = !where.addressLine.trim() || !where.barangay.trim() || !where.municipality.trim() || !where.province.trim();
-  const showWhere = editWhere || addressMissing || WHERE_KEYS.some((k) => errors[k]);
 
   const clearError = (...keys: string[]) => {
     setErrors((e) => {
@@ -139,37 +130,34 @@ export function MenuBookingForm({
   const err = (k: string) => (errors[k] ? `${k.replace(/\./g, "-")}-error` : undefined);
   const svcErr = errors[`persons.${ai}.services`];
   const firstId = groups[0]?.items[0]?.id;
-  const section = "border-t border-[var(--rule)] px-5 py-6 first:border-t-0 sm:px-7";
-  const h2 = "text-lg font-bold tracking-tight";
 
   return (
-    <form onSubmit={submit} noValidate className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-      <div className="rounded-2xl border border-[var(--rule)] bg-white">
-        {/* who and what */}
-        <section aria-labelledby="who-h" className={section}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="who-h" className={h2}>
-              Services
-            </h2>
+    <form onSubmit={submit} noValidate className={formGrid}>
+      <div className="min-w-0 rounded bg-white">
+        <Part
+          id="who"
+          title="Services"
+          action={
             <div className="flex items-center gap-3">
               <span id="count-label" className="text-sm">
                 People booking
               </span>
-              <div role="group" aria-labelledby="count-label" className="flex items-center rounded-full border border-[var(--rule)]">
-                <button type="button" onClick={() => setCount(persons.length - 1)} disabled={persons.length <= 1} className="flex h-11 w-11 items-center justify-center rounded-full text-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--teal)] disabled:opacity-30">
+              <div role="group" aria-labelledby="count-label" className="flex items-center rounded-full border border-[var(--ink)]">
+                <button type="button" onClick={() => setCount(persons.length - 1)} disabled={persons.length <= 1} className={stepButton}>
                   <span aria-hidden="true">−</span>
                   <span className="sr-only">One person less</span>
                 </button>
                 <output aria-live="polite" className="w-6 text-center text-lg font-semibold tabular-nums">
                   {persons.length}
                 </output>
-                <button type="button" onClick={() => setCount(persons.length + 1)} disabled={persons.length >= max} className="flex h-11 w-11 items-center justify-center rounded-full text-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--teal)] disabled:opacity-30">
+                <button type="button" onClick={() => setCount(persons.length + 1)} disabled={persons.length >= max} className={stepButton}>
                   <span aria-hidden="true">+</span>
                   <span className="sr-only">One person more</span>
                 </button>
               </div>
             </div>
-          </div>
+          }
+        >
           <FieldError id="persons-error" text={errors.persons} />
 
           {/* one chip per person; the open one shows its services below */}
@@ -221,15 +209,15 @@ export function MenuBookingForm({
           <div role="group" aria-label={`Services for ${nameOf(current, ai)}`} aria-describedby={svcErr ? `persons-${ai}-services-error` : undefined} className="mt-5 space-y-5">
             {groups.map((g) => (
               <div key={g.category}>
-                {/* no heading when everything sits in one group */}
-                {groups.length > 1 ? <p className="mb-1 text-sm text-[var(--ink)]/70">{g.category}</p> : null}
+                {/* no title when everything sits in one group */}
+                {groups.length > 1 ? <h3 className="mb-1 text-lg font-bold text-[var(--teal)]">{g.category}</h3> : null}
                 <ul className="divide-y divide-[var(--rule)]">
                   {g.items.map((s) => {
                     const on = current.picks.includes(s.id);
                     const full = !on && current.picks.length >= MAX_SERVICES_PER_PERSON;
                     return (
                       <li key={s.id}>
-                        <label className={`-mx-2 flex min-h-14 cursor-pointer items-center gap-3 rounded-lg px-2 py-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[var(--teal)] ${full ? "opacity-40" : "hover:bg-[var(--glass)]"}`}>
+                        <label className={`-mx-3 flex min-h-14 cursor-pointer items-center gap-3 rounded px-3 py-2 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[var(--teal)] ${full ? "opacity-40" : on ? "bg-[var(--carbon)]/45" : "hover:bg-[var(--glass)]"}`}>
                           <input
                             type="checkbox"
                             checked={on}
@@ -240,9 +228,9 @@ export function MenuBookingForm({
                           />
                           <span className="min-w-0 flex-1">
                             <span className={`block [overflow-wrap:anywhere] ${on ? "font-semibold" : ""}`}>{s.name}</span>
-                            <span className="block text-sm text-[var(--ink)]/70">{formatTimeRange(s.durationMinMinutes, s.durationMinutes)}</span>
+                            <span className="block text-sm">{formatTimeRange(s.durationMinMinutes, s.durationMinutes)}</span>
                           </span>
-                          <span className="shrink-0 tabular-nums">{formatPrice(s.pricing, s.priceFrom)}</span>
+                          <span className="shrink-0 font-semibold tabular-nums">{formatPrice(s.pricing, s.priceFrom)}</span>
                         </label>
                       </li>
                     );
@@ -252,154 +240,76 @@ export function MenuBookingForm({
             ))}
           </div>
           <FieldError id={`persons-${ai}-services-error`} text={svcErr} />
-        </section>
+        </Part>
 
-        {/* when */}
-        <section aria-labelledby="when-h" className={section}>
-          <h2 id="when-h" className={h2}>
-            When
-          </h2>
-          <p className="mt-1 text-sm text-[var(--ink)]/70">
-            Open {formatWorkingDays(policies.workingDays)}, {formatTime12(policies.opensAt)} to {formatTime12(policies.closesAt)}
-          </p>
-          <div className="mt-3 grid gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="preferredDate" className="text-sm font-medium">
-                Date
-              </label>
-              <input id="preferredDate" type="date" min={today} max={addDays(today, BOOKING_DAYS_AHEAD)} value={when.preferredDate} onChange={(e) => { setWhen((w) => ({ ...w, preferredDate: e.target.value })); clearError("preferredDate"); }} aria-invalid={errors.preferredDate ? true : undefined} aria-describedby={err("preferredDate")} className={inputClass} />
-              <FieldError id="preferredDate-error" text={errors.preferredDate} />
-            </div>
-            <div>
-              <label htmlFor="preferredTime" className="text-sm font-medium">
-                Time
-              </label>
-              <select id="preferredTime" value={when.preferredTime} onChange={(e) => { setWhen((w) => ({ ...w, preferredTime: e.target.value })); clearError("preferredTime"); }} aria-invalid={errors.preferredTime ? true : undefined} aria-describedby={err("preferredTime")} className={inputClass}>
-                <option value="">Choose a time</option>
-                {slots.map((t) => (
-                  <option key={t} value={t}>
-                    {formatTime12(t)}
-                  </option>
-                ))}
-              </select>
-              <FieldError id="preferredTime-error" text={errors.preferredTime} />
-            </div>
-          </div>
-        </section>
+        <Part id="when" title="When">
+          <WhenFields
+            policies={policies}
+            today={today}
+            date={when.preferredDate}
+            time={when.preferredTime}
+            errors={errors}
+            onDate={(d) => {
+              setWhen((w) => ({ ...w, preferredDate: d }));
+              clearError("preferredDate");
+            }}
+            onTime={(t) => {
+              setWhen((w) => ({ ...w, preferredTime: t }));
+              clearError("preferredTime");
+            }}
+          />
+        </Part>
 
-        {/* where */}
-        <section aria-labelledby="where-h" className={section}>
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-            <h2 id="where-h" className={h2}>
-              Where
-            </h2>
-            {!showWhere ? (
-              <button type="button" onClick={() => setEditWhere(true)} className="min-h-11 text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[var(--teal)]">
-                Change<span className="sr-only"> the address</span>
-              </button>
-            ) : null}
-          </div>
-          {!showWhere ? (
-            <p className="mt-1 [overflow-wrap:anywhere]">
-              {formatAddress(where)}
-              <span className="block text-sm text-[var(--ink)]/70">{pin ? "Pinned on the map" : "No map pin yet. Add one so staff can find you."}</span>
-            </p>
-          ) : (
-            <div className="mt-3 space-y-4">
-              <LocationPicker
-                id="job-pin"
-                area="anywhere"
-                label="Map pin"
-                hint="Helps staff find you and works out the transport fee."
-                value={pin}
-                error={errors.pin}
-                onPick={(p, found) => {
-                  setPin(p);
-                  clearError("pin");
-                  setWhere((w) => ({
-                    addressLine: found.addressLine ?? w.addressLine,
-                    barangay: found.barangay ?? w.barangay,
-                    municipality: found.town ?? w.municipality,
-                    province: found.province ?? w.province,
-                  }));
-                }}
-                onClear={() => setPin(null)}
-              />
-              <AddressFields
-                values={where}
-                errors={errors}
-                onChange={(name, val) => {
-                  setWhere((w) => ({ ...w, [name]: val }));
-                  clearError(name);
-                }}
-              />
-              <div>
-                <label htmlFor="landmark" className="text-sm font-medium">
-                  Landmark <span className="font-normal">(optional)</span>
-                </label>
-                <input id="landmark" maxLength={120} value={extra.landmark} onChange={(e) => { setExtra((x) => ({ ...x, landmark: e.target.value })); clearError("landmark"); }} placeholder="e.g. Beside the chapel, blue gate" aria-invalid={errors.landmark ? true : undefined} aria-describedby={err("landmark")} className={inputClass} />
-                <FieldError id="landmark-error" text={errors.landmark} />
-              </div>
-            </div>
-          )}
+        <WherePart
+          title="Where"
+          changeWhat="the address"
+          pinId="job-pin"
+          pinHint="Helps staff find you and works out the transport fee."
+          noPin="No map pin yet. Add one so staff can find you."
+          where={where}
+          pin={pin}
+          landmark={extra.landmark}
+          landmarkExample="e.g. Beside the chapel, blue gate"
+          errors={errors}
+          onWhere={(w) => setWhere((x) => ({ ...x, ...w }))}
+          onPin={setPin}
+          onLandmark={(landmark) => setExtra((x) => ({ ...x, landmark }))}
+          clearError={clearError}
+        >
           <div className="mt-4">
             <label htmlFor="notes" className="text-sm font-medium">
-              Notes for the staff <span className="font-normal">(optional)</span>
+              Notes for the staff (optional)
             </label>
             <textarea id="notes" rows={2} maxLength={1000} value={extra.notes} onChange={(e) => { setExtra((x) => ({ ...x, notes: e.target.value })); clearError("notes"); }} placeholder="e.g. Nail colour, allergies, parking" aria-invalid={errors.notes ? true : undefined} aria-describedby={err("notes")} className={inputClass} />
             <FieldError id="notes-error" text={errors.notes} />
           </div>
-        </section>
+        </WherePart>
       </div>
 
-      {/* total, stays in view on wide screens */}
-      <aside aria-labelledby="sum-h" className="rounded-2xl border border-[var(--rule)] bg-white p-5 lg:sticky lg:top-6">
-        <h2 id="sum-h" className="sr-only">
-          Summary
-        </h2>
-        <p className="text-sm text-[var(--ink)]/70">Estimated total</p>
-        <p className="mt-1 text-4xl font-bold tracking-tight tabular-nums" aria-live="polite">
-          {anyPicked ? formatTotal(grand) : formatPeso(0)}
-        </p>
-        <p className="mt-1 text-sm text-[var(--ink)]/70">{anyPicked ? `Up to ${formatDuration(all.maxMinutes)} of work` : "Pick a service to see the total"}</p>
-
-        <dl className="mt-5 space-y-1.5 border-t border-[var(--rule)] pt-4 text-sm">
-          {persons.map((p, i) => (
-            <div key={i} className="flex justify-between gap-4">
-              <dt className="min-w-0 truncate">
-                {nameOf(p, i)} ({p.picks.length})
-              </dt>
-              <dd className="tabular-nums">{personTotals[i].maxMinutes ? formatTotal(personTotals[i]) : "—"}</dd>
-            </div>
-          ))}
-          <div className="flex justify-between gap-4">
-            <dt>Transport{transport ? `, ${transport.km} km` : ""}</dt>
-            <dd className="text-right tabular-nums">{transport ? formatPeso(transport.fee) : "Set by the business"}</dd>
-          </div>
-        </dl>
-
-        {formError ? (
-          <p role="alert" className="mt-4 text-sm font-medium text-[var(--danger)]">
-            {formError}
-          </p>
-        ) : null}
-        <button type="submit" disabled={busy} className={`${primaryButton} mt-5 w-full`}>
-          {busy ? "Sending..." : "Send request"}
-        </button>
-        <p className="mt-2 text-center text-sm text-[var(--ink)]/70">No payment now. You accept the final price first.</p>
-
-        {policyNode ? (
-          <details className="group mt-5 border-t border-[var(--rule)] pt-3">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between text-sm font-medium focus-visible:outline-2 focus-visible:outline-[var(--teal)] [&::-webkit-details-marker]:hidden">
-              Business policies
-              <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 transition-transform group-open:rotate-180" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M5 8l5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </summary>
-            <div className="pb-1 pt-2 text-sm">{policyNode}</div>
-          </details>
-        ) : null}
-      </aside>
+      <OrderPaper
+        date={when.preferredDate}
+        time={when.preferredTime}
+        where={where}
+        total={anyPicked ? formatTotal(grand) : formatPeso(0)}
+        totalNote={anyPicked ? `Up to ${formatDuration(all.maxMinutes)} of work` : "Pick a service to see the total."}
+        amounts={
+          <>
+            {persons.map((p, i) => (
+              <Amount
+                key={i}
+                label={many ? `${nameOf(p, i)} (${p.picks.length})` : `Services (${p.picks.length})`}
+                detail={p.picks.map((id) => byId.get(id)?.name).filter(Boolean).join(", ")}
+                amount={personTotals[i].maxMinutes ? formatTotal(personTotals[i]) : "None yet"}
+              />
+            ))}
+            <Amount label={`Transport${transport ? `, ${transport.km} km` : ""}`} amount={transport ? formatPeso(transport.fee) : "Set by the business"} />
+          </>
+        }
+        error={formError}
+        busy={busy}
+        sendNote="No payment now. You accept the final price first."
+        policyNode={policyNode}
+      />
     </form>
   );
 }

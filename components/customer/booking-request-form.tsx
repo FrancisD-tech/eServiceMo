@@ -2,28 +2,25 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { AddressFields } from "@/components/address-fields";
-import { LocationPicker } from "@/components/location-picker";
+import { Amount, formGrid, OrderPaper, Part, WhenFields, WherePart, type Where } from "@/components/customer/booking-form-parts";
 import { PhotoPicker } from "@/components/photo-picker";
-import { FieldError, inputClass, primaryButton } from "@/components/ui";
+import { FieldError, inputClass } from "@/components/ui";
 import { jobFieldsFor, validateJobDetails, type JobField } from "@/lib/bookings/job-fields";
-import { formatWorkingDays, timeSlots, type Policies } from "@/lib/bookings/policies";
-import { addDays, formatTime12 } from "@/lib/bookings/status";
-import { BOOKING_DAYS_AHEAD, validateBookingRequest } from "@/lib/bookings/validation";
+import { transportEstimate, type Policies } from "@/lib/bookings/policies";
+import { validateBookingRequest } from "@/lib/bookings/validation";
+import { formatPeso, formatPrice, type Service } from "@/lib/business/format";
 import type { Pin } from "@/lib/geo";
 
-type Values = {
+// Booking one service (glass, computer, aircon): when, where and the job on
+// the left, the paper with the Send button on the right.
+
+type Values = Where & {
   preferredDate: string;
   preferredTime: string;
-  barangay: string;
-  addressLine: string;
-  municipality: string;
-  province: string;
   landmark: string;
   details: string;
   siteNotes: string;
 };
-
 
 function JobInput({ f, value, error, onChange }: { f: JobField; value: string; error?: string; onChange: (v: string) => void }) {
   const id = `job_${f.key}`;
@@ -97,18 +94,22 @@ function JobInput({ f, value, error, onChange }: { f: JobField; value: string; e
 }
 
 export function BookingRequestForm({
-  serviceId,
+  service,
+  businessPin,
   tradeSlug,
   policies,
   today,
   defaults,
+  policyNode,
 }: {
-  serviceId: string;
+  service: Pick<Service, "id" | "name" | "pricing" | "priceFrom" | "needsSiteVisit">;
+  businessPin: Pin | null;
   tradeSlug: string | null;
   policies: Policies;
   today: string;
   // the customer's home address, used as the job site unless they change it
-  defaults: { barangay: string; addressLine: string; municipality: string; province: string; pin: Pin | null };
+  defaults: Where & { pin: Pin | null };
+  policyNode: React.ReactNode;
 }) {
   const router = useRouter();
   const [v, setV] = useState<Values>({
@@ -129,11 +130,19 @@ export function BookingRequestForm({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
-  const slots = timeSlots(policies.opensAt, policies.closesAt);
 
-  function set<K extends keyof Values>(k: K, val: string) {
+  const clearError = (...keys: string[]) => {
+    setErrors((e) => {
+      const next = { ...e };
+      for (const k of keys) delete next[k];
+      return next;
+    });
+    setFormError("");
+  };
+
+  function set(k: keyof Values, val: string) {
     setV((x) => ({ ...x, [k]: val }));
-    setErrors((e) => ({ ...e, [k]: "" }));
+    clearError(k);
   }
 
   function showErrors(errs: Record<string, string>, message: string) {
@@ -150,7 +159,7 @@ export function BookingRequestForm({
     e.preventDefault();
     if (busy) return;
     const where = { latitude: pin?.lat ?? "", longitude: pin?.lng ?? "" };
-    const checked = validateBookingRequest({ ...v, ...where, serviceId }, policies);
+    const checked = validateBookingRequest({ ...v, ...where, serviceId: service.id }, policies);
     const jobChecked = validateJobDetails(tradeSlug, job);
     const errs = { ...(checked.ok ? {} : checked.errors), ...(jobChecked.ok ? {} : jobChecked.errors) };
     if (Object.keys(errs).length) return showErrors(errs, "Please fix the highlighted fields.");
@@ -159,7 +168,7 @@ export function BookingRequestForm({
     setFormError("");
     try {
       const body = new FormData();
-      body.append("serviceId", serviceId);
+      body.append("serviceId", service.id);
       for (const [k, val] of Object.entries(v)) body.append(k, val);
       body.append("latitude", pin ? String(pin.lat) : "");
       body.append("longitude", pin ? String(pin.lng) : "");
@@ -186,135 +195,117 @@ export function BookingRequestForm({
     setBusy(false);
   }
 
-  const err = (k: string) => (errors[k] ? `${k}-error` : undefined);
   const shownPhotoSlots = photos[0] ? (photos[1] ? 3 : 2) : 1;
+  const photoCount = photos.filter(Boolean).length;
+  const transport = transportEstimate(policies, businessPin, pin);
 
   return (
-    <form onSubmit={submit} noValidate className="space-y-6">
-      <fieldset className="rounded-xl border border-[var(--rule)] bg-white p-5">
-        <legend className="px-1 text-lg font-bold tracking-tight">When</legend>
-        <p className="text-sm">
-          Open {formatWorkingDays(policies.workingDays)}, {formatTime12(policies.opensAt)} to {formatTime12(policies.closesAt)}. The business confirms the final schedule.
-        </p>
-        <div className="mt-3 grid gap-4 sm:grid-cols-2">
-          <div>
-            <label htmlFor="preferredDate" className="text-sm font-medium">
-              Preferred date
+    <form onSubmit={submit} noValidate className={formGrid}>
+      <div className="min-w-0 rounded bg-white">
+        <Part id="when" title="When">
+          <WhenFields
+            policies={policies}
+            today={today}
+            date={v.preferredDate}
+            time={v.preferredTime}
+            errors={errors}
+            onDate={(d) => set("preferredDate", d)}
+            onTime={(t) => set("preferredTime", t)}
+            dateLabel="Preferred date"
+            timeLabel="Preferred time"
+          />
+        </Part>
+
+        <WherePart
+          title="Where"
+          changeWhat="the address"
+          pinId="job-pin"
+          pinHint="Helps the crew find the place. Use your location, search, or tap the map."
+          noPin="No map pin yet. Add one so the crew can find you."
+          where={v}
+          pin={pin}
+          landmark={v.landmark}
+          landmarkExample="e.g. Beside the chapel, blue gate"
+          errors={errors}
+          onWhere={(w) => setV((x) => ({ ...x, ...w }))}
+          onPin={setPin}
+          onLandmark={(l) => set("landmark", l)}
+          clearError={clearError}
+        >
+          <div className="mt-4">
+            <label htmlFor="siteNotes" className="text-sm font-medium">
+              Access or site conditions (optional)
             </label>
-            <input id="preferredDate" type="date" min={today} max={addDays(today, BOOKING_DAYS_AHEAD)} value={v.preferredDate} onChange={(e) => set("preferredDate", e.target.value)} aria-invalid={errors.preferredDate ? true : undefined} aria-describedby={err("preferredDate")} className={inputClass} />
-            <FieldError id="preferredDate-error" text={errors.preferredDate} />
+            <input id="siteNotes" maxLength={300} value={v.siteNotes} onChange={(e) => set("siteNotes", e.target.value)} placeholder="e.g. Second floor, narrow stairs, dog in the yard" aria-invalid={errors.siteNotes ? true : undefined} aria-describedby={errors.siteNotes ? "siteNotes-error" : undefined} className={inputClass} />
+            <FieldError id="siteNotes-error" text={errors.siteNotes} />
           </div>
-          <div>
-            <label htmlFor="preferredTime" className="text-sm font-medium">
-              Preferred time
-            </label>
-            <select id="preferredTime" value={v.preferredTime} onChange={(e) => set("preferredTime", e.target.value)} aria-invalid={errors.preferredTime ? true : undefined} aria-describedby={err("preferredTime")} className={inputClass}>
-              <option value="">Choose a time</option>
-              {slots.map((t) => (
-                <option key={t} value={t}>
-                  {formatTime12(t)}
-                </option>
+        </WherePart>
+
+        <Part id="job" title="The job">
+          {fields.length ? (
+            <div className="mb-4 mt-4 grid gap-4 sm:grid-cols-2">
+              {fields.map((f) => (
+                <JobInput
+                  key={f.key}
+                  f={f}
+                  value={job[f.key] ?? ""}
+                  error={errors[`job_${f.key}`]}
+                  onChange={(val) => {
+                    setJob((j) => ({ ...j, [f.key]: val }));
+                    clearError(`job_${f.key}`);
+                  }}
+                />
               ))}
-            </select>
-            <FieldError id="preferredTime-error" text={errors.preferredTime} />
+            </div>
+          ) : null}
+          <div className="mt-4">
+            <label htmlFor="details" className="text-sm font-medium">
+              Describe the job
+            </label>
+            <textarea id="details" rows={4} maxLength={1000} value={v.details} onChange={(e) => set("details", e.target.value)} placeholder="What needs to be done? What happened? Anything the business should bring?" aria-invalid={errors.details ? true : undefined} aria-describedby={errors.details ? "details-count details-error" : "details-count"} className={inputClass} />
+            <p id="details-count" className="mt-1 text-sm">
+              {v.details.trim().length}/1000
+            </p>
+            <FieldError id="details-error" text={errors.details} />
           </div>
-        </div>
-      </fieldset>
-
-      <fieldset className="rounded-xl border border-[var(--rule)] bg-white p-5">
-        <legend className="px-1 text-lg font-bold tracking-tight">Where</legend>
-        <p className="mb-4 text-sm">We filled in your home address. Change it if the job is somewhere else.</p>
-        <LocationPicker
-          id="job-pin"
-          area="anywhere"
-          label="Pin the job site on the map"
-          hint="Helps the crew find the place. Use your location, search, or tap the map."
-          value={pin}
-          error={errors.pin}
-          onPick={(p, found) => {
-            setPin(p);
-            setErrors((e) => ({ ...e, pin: "" }));
-            if (found.barangay !== null) set("barangay", found.barangay);
-            if (found.town) set("municipality", found.town);
-            if (found.province) set("province", found.province);
-            if (found.addressLine) set("addressLine", found.addressLine);
-          }}
-          onClear={() => setPin(null)}
-        />
-        <div className="mt-4">
-          <AddressFields values={v} errors={errors} onChange={(name, val) => set(name, val)} />
-        </div>
-        <div className="mt-4">
-          <label htmlFor="landmark" className="text-sm font-medium">
-            Landmark (optional)
-          </label>
-          <input id="landmark" maxLength={120} value={v.landmark} onChange={(e) => set("landmark", e.target.value)} placeholder="e.g. Beside the chapel, blue gate" aria-invalid={errors.landmark ? true : undefined} className={inputClass} />
-          <FieldError id="landmark-error" text={errors.landmark} />
-        </div>
-        <div className="mt-4">
-          <label htmlFor="siteNotes" className="text-sm font-medium">
-            Access or site conditions (optional)
-          </label>
-          <input id="siteNotes" maxLength={300} value={v.siteNotes} onChange={(e) => set("siteNotes", e.target.value)} placeholder="e.g. Second floor, narrow stairs, dog in the yard" aria-invalid={errors.siteNotes ? true : undefined} className={inputClass} />
-          <FieldError id="siteNotes-error" text={errors.siteNotes} />
-        </div>
-      </fieldset>
-
-      <fieldset className="rounded-xl border border-[var(--rule)] bg-white p-5">
-        <legend className="px-1 text-lg font-bold tracking-tight">The job</legend>
-        {fields.length ? (
-          <div className="mb-4 grid gap-4 sm:grid-cols-2">
-            {fields.map((f) => (
-              <JobInput
-                key={f.key}
-                f={f}
-                value={job[f.key] ?? ""}
-                error={errors[`job_${f.key}`]}
-                onChange={(val) => {
-                  setJob((j) => ({ ...j, [f.key]: val }));
-                  setErrors((e) => ({ ...e, [`job_${f.key}`]: "" }));
+          <div className="mt-4 space-y-4">
+            <p className="text-sm font-medium">Photos of the area or problem (optional, up to 3)</p>
+            {photos.slice(0, shownPhotoSlots).map((p, i) => (
+              <PhotoPicker
+                key={i}
+                id={`job-photo-${i}`}
+                label={`Photo ${i + 1}`}
+                value={p}
+                guide="document"
+                error={errors[`photo${i}`]}
+                onChange={(f) => {
+                  setPhotos((ps) => ps.map((x, j) => (j === i ? f : x)));
+                  clearError(`photo${i}`);
                 }}
               />
             ))}
           </div>
-        ) : null}
-        <div>
-          <label htmlFor="details" className="text-sm font-medium">
-            Describe the job
-          </label>
-          <textarea id="details" rows={4} maxLength={1000} value={v.details} onChange={(e) => set("details", e.target.value)} placeholder="What needs to be done? What happened? Anything the business should bring?" aria-invalid={errors.details ? true : undefined} aria-describedby={["details-count", err("details")].filter(Boolean).join(" ")} className={inputClass} />
-          <p id="details-count" className="mt-1 text-sm">
-            {v.details.trim().length}/1000
-          </p>
-          <FieldError id="details-error" text={errors.details} />
-        </div>
-        <div className="mt-4 space-y-4">
-          <p className="text-sm font-medium">Photos of the area or problem (optional, up to 3)</p>
-          {photos.slice(0, shownPhotoSlots).map((p, i) => (
-            <PhotoPicker
-              key={i}
-              id={`job-photo-${i}`}
-              label={`Photo ${i + 1}`}
-              value={p}
-              guide="document"
-              error={errors[`photo${i}`]}
-              onChange={(f) => {
-                setPhotos((ps) => ps.map((x, j) => (j === i ? f : x)));
-                setErrors((e) => ({ ...e, [`photo${i}`]: "" }));
-              }}
-            />
-          ))}
-        </div>
-      </fieldset>
+        </Part>
+      </div>
 
-      {formError ? (
-        <p role="alert" className="font-medium text-[var(--danger)]">
-          {formError}
-        </p>
-      ) : null}
-      <button type="submit" disabled={busy} className={`${primaryButton} w-full sm:w-auto`}>
-        {busy ? "Sending..." : "Send request"}
-      </button>
+      <OrderPaper
+        date={v.preferredDate}
+        time={v.preferredTime}
+        where={v}
+        total={formatPrice(service.pricing, service.priceFrom + (transport?.fee ?? 0))}
+        totalNote={service.needsSiteVisit ? "They visit first, then send the final price." : "The final price comes in the quotation."}
+        amounts={
+          <>
+            <Amount label={service.name} amount={formatPrice(service.pricing, service.priceFrom)} />
+            <Amount label={`Transport${transport ? `, ${transport.km} km` : ""}`} amount={transport ? formatPeso(transport.fee) : "Set by the business"} />
+            {photoCount ? <Amount label="Photos" amount={String(photoCount)} /> : null}
+          </>
+        }
+        error={formError}
+        busy={busy}
+        sendNote="No payment now. You accept the final price first."
+        policyNode={policyNode}
+      />
     </form>
   );
 }

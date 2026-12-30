@@ -2,23 +2,18 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { AddressFields } from "@/components/address-fields";
-import { LocationPicker } from "@/components/location-picker";
+import { Amount, formGrid, OrderPaper, Part, textButton, WhenFields, WherePart, type Where } from "@/components/customer/booking-form-parts";
 import { PhotoPicker } from "@/components/photo-picker";
-import { FieldError, inputClass, primaryButton, type ApiResult } from "@/components/ui";
+import { FieldError, inputClass, type ApiResult } from "@/components/ui";
 import { formatPeso, formatUnitPrice, type Service } from "@/lib/business/format";
-import { formatWorkingDays, timeSlots, transportEstimate, type Policies } from "@/lib/bookings/policies";
-import { addDays, formatTime12 } from "@/lib/bookings/status";
-import { BOOKING_DAYS_AHEAD, validateCateringBooking } from "@/lib/bookings/validation";
+import { transportEstimate, type Policies } from "@/lib/bookings/policies";
+import { validateCateringBooking } from "@/lib/bookings/validation";
 import { checkAnswers, checkPicks, estimateLines, groupDishes, isUnpriced, MAX_DISH_QTY, OCCASIONS, roleService, sizeText, sumLines, type DishPick } from "@/lib/catering";
 import type { Pin } from "@/lib/geo";
-import { formatAddress } from "@/lib/locations";
 
-// Catering booking. One sheet on the left (event, food, add-ons, venue),
-// the estimate and the Send button on the right.
+// Catering booking: the event, food, add-ons and venue on the left,
+// the paper with the estimate and the Send button on the right.
 
-type Where = { addressLine: string; barangay: string; municipality: string; province: string };
-const WHERE_KEYS = ["addressLine", "barangay", "municipality", "province", "pin", "landmark"];
 // dish + size -> how many
 const keyOf = (id: string, size: number | null) => `${id}:${size ?? "-"}`;
 
@@ -46,10 +41,10 @@ function YesNo({ id, legend, hint, value, error, onChange }: { id: string; legen
   return (
     <fieldset aria-describedby={error ? `${id}-error` : undefined}>
       <legend className="font-medium">{legend}</legend>
-      {hint ? <p className="text-sm text-[var(--ink)]/70">{hint}</p> : null}
+      {hint ? <p className="text-sm">{hint}</p> : null}
       <div className="mt-2 flex max-w-xs gap-2">
         {([true, false] as const).map((v) => (
-          <label key={String(v)} className={`flex min-h-11 flex-1 cursor-pointer items-center gap-2 rounded-lg border px-4 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--teal)] ${value === v ? "border-[var(--ink)] bg-[var(--glass)]" : "border-[var(--rule)]"}`}>
+          <label key={String(v)} className={`flex min-h-11 flex-1 cursor-pointer items-center gap-2 rounded border px-4 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--teal)] ${value === v ? "border-[var(--ink)] bg-[var(--carbon)]/45" : "border-[var(--rule)] hover:border-[var(--ink)]"}`}>
             <input type="radio" name={id} checked={value === v} onChange={() => onChange(v)} data-invalid={error && v ? "true" : undefined} className="h-5 w-5 accent-[var(--teal)]" />
             {v ? "Yes" : "No"}
           </label>
@@ -74,7 +69,7 @@ export function CateringBookingForm({
   today: string;
   // the customer's home address, used unless they change it
   defaults: Where & { pin: Pin | null };
-  policyNode?: React.ReactNode;
+  policyNode: React.ReactNode;
 }) {
   const router = useRouter();
   const packages = services.filter((s) => s.kind === "package");
@@ -95,16 +90,12 @@ export function CateringBookingForm({
   const [addonIds, setAddonIds] = useState<string[]>([]);
   const [where, setWhere] = useState<Where>({ addressLine: defaults.addressLine, barangay: defaults.barangay, municipality: defaults.municipality, province: defaults.province });
   const [pin, setPin] = useState<Pin | null>(defaults.pin);
-  const [editWhere, setEditWhere] = useState(false);
   const [extra, setExtra] = useState({ landmark: "", notes: "" });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const slots = timeSlots(policies.opensAt, policies.closesAt);
   const guests = /^\d+$/.test(event.guests.trim()) ? Number(event.guests.trim()) : 0;
-  const addressMissing = !where.addressLine.trim() || !where.barangay.trim() || !where.municipality.trim() || !where.province.trim();
-  const showWhere = editWhere || addressMissing || WHERE_KEYS.some((k) => errors[k]);
 
   const clearError = (...keys: string[]) => {
     setErrors((e) => {
@@ -127,7 +118,6 @@ export function CateringBookingForm({
   const unpriced = lines.some((l) => l.unpriced);
   // no crew and no decorator: the food is only delivered
   const delivery = !!crew && wantsCrew === false && !wantsDecor;
-  const chosenPkg = packages.find((p) => p.id === packageId);
 
   function setDish(id: string, size: number | null, n: number) {
     setQty((q) => ({ ...q, [keyOf(id, size)]: Math.max(0, Math.min(MAX_DISH_QTY, n)) }));
@@ -190,44 +180,28 @@ export function CateringBookingForm({
   }
 
   const err = (k: string) => (errors[k] ? `${k}-error` : undefined);
-  const section = "border-t border-[var(--rule)] px-5 py-6 first:border-t-0 sm:px-7";
-  const h2 = "text-lg font-bold tracking-tight";
-  const choice = (on: boolean) =>
-    `flex min-h-14 cursor-pointer gap-3 rounded-xl border p-4 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--teal)] ${on ? "border-[var(--ink)] bg-[var(--glass)]" : "border-[var(--rule)] hover:bg-[var(--glass)]"}`;
+  const ring = "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--teal)]";
 
   return (
-    <form onSubmit={submit} noValidate className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-      <div className="rounded-2xl border border-[var(--rule)] bg-white">
-        {/* the event */}
-        <section aria-labelledby="event-h" className={section}>
-          <h2 id="event-h" className={h2}>
-            Your event
-          </h2>
-          <p className="mt-1 text-sm text-[var(--ink)]/70">
-            Open {formatWorkingDays(policies.workingDays)}, {formatTime12(policies.opensAt)} to {formatTime12(policies.closesAt)}
-          </p>
-          <div className="mt-3 grid gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="preferredDate" className="text-sm font-medium">
-                Date
-              </label>
-              <input id="preferredDate" type="date" min={today} max={addDays(today, BOOKING_DAYS_AHEAD)} value={event.preferredDate} onChange={(e) => { setEvent((x) => ({ ...x, preferredDate: e.target.value })); clearError("preferredDate"); }} aria-invalid={errors.preferredDate ? true : undefined} aria-describedby={err("preferredDate")} className={inputClass} />
-              <FieldError id="preferredDate-error" text={errors.preferredDate} />
-            </div>
-            <div>
-              <label htmlFor="preferredTime" className="text-sm font-medium">
-                {delivery ? "Delivery time" : "Serving time"}
-              </label>
-              <select id="preferredTime" value={event.preferredTime} onChange={(e) => { setEvent((x) => ({ ...x, preferredTime: e.target.value })); clearError("preferredTime"); }} aria-invalid={errors.preferredTime ? true : undefined} aria-describedby={err("preferredTime")} className={inputClass}>
-                <option value="">Choose a time</option>
-                {slots.map((t) => (
-                  <option key={t} value={t}>
-                    {formatTime12(t)}
-                  </option>
-                ))}
-              </select>
-              <FieldError id="preferredTime-error" text={errors.preferredTime} />
-            </div>
+    <form onSubmit={submit} noValidate className={formGrid}>
+      <div className="min-w-0 rounded bg-white">
+        <Part id="event" title="Your event">
+          <WhenFields
+            policies={policies}
+            today={today}
+            date={event.preferredDate}
+            time={event.preferredTime}
+            errors={errors}
+            onDate={(d) => {
+              setEvent((x) => ({ ...x, preferredDate: d }));
+              clearError("preferredDate");
+            }}
+            onTime={(t) => {
+              setEvent((x) => ({ ...x, preferredTime: t }));
+              clearError("preferredTime");
+            }}
+            timeLabel={delivery ? "Delivery time" : "Serving time"}
+          >
             <div>
               <label htmlFor="guests" className="text-sm font-medium">
                 Number of guests
@@ -252,60 +226,55 @@ export function CateringBookingForm({
               ) : null}
               <FieldError id="occasion-error" text={errors.occasion} />
             </div>
-          </div>
-        </section>
+          </WhenFields>
+        </Part>
 
-        {/* package */}
+        {/* each package is a ticket: the price on the left, what it includes on the right */}
         {packages.length ? (
-          <section aria-labelledby="pkg-h" className={section}>
-            <h2 id="pkg-h" className={h2}>
-              Package
-            </h2>
-            <p className="mt-1 text-sm text-[var(--ink)]/70">Optional. Pick one, choose dishes below, or both.</p>
-            <div role="radiogroup" aria-labelledby="pkg-h" aria-describedby={errors.food ? "food-error" : undefined} className="mt-3 space-y-2">
+          <Part id="pkg" title="Package" note="Optional. Pick one, choose dishes below, or both.">
+            <div role="radiogroup" aria-labelledby="pkg-h" aria-describedby={errors.food ? "food-error" : undefined} className="mt-4 space-y-3">
               {packages.map((p, i) => {
+                const on = packageId === p.id;
                 const short = p.minGuests && guests > 0 && guests < p.minGuests;
                 return (
-                  <label key={p.id} className={choice(packageId === p.id)}>
-                    <input type="radio" name="package" checked={packageId === p.id} onChange={() => { setPackageId(p.id); clearError("food", "guests"); }} data-invalid={errors.food && i === 0 ? "true" : undefined} className="mt-1 h-5 w-5 shrink-0 accent-[var(--teal)]" />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap items-baseline justify-between gap-x-4">
-                        <span className="font-semibold [overflow-wrap:anywhere]">{p.name}</span>
-                        <span className="tabular-nums">{formatUnitPrice(p.priceFrom, "per_guest")}</span>
+                  <label key={p.id} className={`grid cursor-pointer overflow-hidden rounded border transition-colors sm:grid-cols-[10rem_minmax(0,1fr)] ${ring} ${on ? "border-[var(--ink)]" : "border-[var(--rule)] hover:border-[var(--ink)]"}`}>
+                    <span className={`flex items-center gap-3 border-b-2 border-dashed border-[var(--ink)]/30 px-4 py-3 transition-colors sm:border-b-0 sm:border-r-2 ${on ? "bg-[var(--carbon)]" : "bg-[#f4f8f8]"}`}>
+                      <input type="radio" name="package" checked={on} onChange={() => { setPackageId(p.id); clearError("food", "guests"); }} data-invalid={errors.food && i === 0 ? "true" : undefined} className="h-5 w-5 shrink-0 accent-[var(--teal)]" />
+                      <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 sm:block">
+                        <span className="block text-lg font-extrabold tracking-tight tabular-nums">{formatPeso(p.priceFrom)}</span>
+                        <span className="block text-sm">per guest</span>
                       </span>
-                      {p.includes ? <span className="mt-1 block text-sm [overflow-wrap:anywhere]">{p.includes.split("\n").join(" · ")}</span> : null}
-                      {p.minGuests ? <span className={`mt-1 block text-sm ${short ? "font-medium text-[var(--danger)]" : "text-[var(--ink)]/70"}`}>For at least {p.minGuests} guests</span> : null}
+                    </span>
+                    <span className="min-w-0 p-4">
+                      <span className="block text-lg font-bold tracking-tight [overflow-wrap:anywhere]">{p.name}</span>
+                      {p.includes ? <span className="mt-0.5 block text-sm [overflow-wrap:anywhere]">{p.includes.split("\n").filter((x) => x.trim()).join(", ")}</span> : null}
+                      {p.minGuests ? <span className={`mt-1 block text-sm ${short ? "font-medium text-[var(--danger)]" : ""}`}>For at least {p.minGuests} guests</span> : null}
                     </span>
                   </label>
                 );
               })}
             </div>
             {packageId ? (
-              <button type="button" onClick={() => { setPackageId(null); clearError("guests"); }} className="mt-2 min-h-11 text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[var(--teal)]">
+              <button type="button" onClick={() => { setPackageId(null); clearError("guests"); }} className={`mt-2 ${textButton}`}>
                 Remove package
               </button>
             ) : null}
-          </section>
+          </Part>
         ) : null}
 
-        {/* dishes */}
         {dishes.length ? (
-          <section aria-labelledby="dish-h" className={section}>
-            <h2 id="dish-h" className={h2}>
-              Dishes
-            </h2>
-            <p className="mt-1 text-sm text-[var(--ink)]/70">{packages.length ? "Add more food, or build your own menu." : "Choose what to serve and how many."}</p>
-            <div className="mt-3 space-y-5">
+          <Part id="dish" title="Dishes" note={packages.length ? "Add more food, or build your own menu." : "Choose what to serve and how many."}>
+            <div className="mt-5 space-y-6">
               {groupDishes(dishes).map((g) => (
                 <div key={g.category}>
-                  <p className="mb-1 text-sm text-[var(--ink)]/70">{g.category}</p>
+                  <h3 className="mb-1 text-lg font-bold text-[var(--teal)]">{g.category}</h3>
                   <ul className="divide-y divide-[var(--rule)]">
                     {g.items.map((s) => {
                       const sizes = s.sizes?.length ? s.sizes : null;
                       return (
                         <li key={s.id} className="py-3">
-                          <p className="font-medium [overflow-wrap:anywhere]">{s.name}</p>
-                          {s.description ? <p className="text-sm text-[var(--ink)]/70 [overflow-wrap:anywhere]">{s.description}</p> : null}
+                          <p className="font-semibold [overflow-wrap:anywhere]">{s.name}</p>
+                          {s.description ? <p className="text-sm [overflow-wrap:anywhere]">{s.description}</p> : null}
                           <ul className="mt-1 space-y-1">
                             {(sizes ?? [null]).map((z, i) => {
                               const size = sizes ? i : null;
@@ -330,19 +299,15 @@ export function CateringBookingForm({
               ))}
             </div>
             <FieldError id="dishes-error" text={errors.dishes} />
-          </section>
+          </Part>
         ) : null}
         <div className="px-5 sm:px-7">
           <FieldError id="food-error" text={errors.food} />
         </div>
 
-        {/* serving crew and decorator */}
         {crew || decor ? (
-          <section aria-labelledby="help-h" className={section}>
-            <h2 id="help-h" className={h2}>
-              Serving and decoration
-            </h2>
-            <div className="mt-3 space-y-5">
+          <Part id="help" title="Serving and decoration">
+            <div className="mt-4 space-y-6">
               {crew ? (
                 <YesNo
                   id="wantsCrew"
@@ -364,7 +329,7 @@ export function CateringBookingForm({
               ) : null}
               {wantsDecor ? (
                 <div className="space-y-4 border-l-2 border-[var(--rule)] pl-4">
-                  <p className="text-sm">The business will call you about the design and price. They may visit the venue first.</p>
+                  <p>The business will call you about the design and price. They may visit the venue first.</p>
                   <div>
                     <label htmlFor="decorNotes" className="text-sm font-medium">
                       Theme or colors you like <span className="font-normal">(optional)</span>
@@ -375,23 +340,19 @@ export function CateringBookingForm({
                   <PhotoPicker id="design" label="Photo of a design you like (optional)" value={photo} error={errors.photo} onChange={(f) => { setPhoto(f); clearError("photo"); }} />
                 </div>
               ) : null}
-              {delivery ? <p className="rounded-lg bg-[var(--glass)] p-3 text-sm">The food will be delivered to you. No crew stays to serve.</p> : null}
+              {delivery ? <p className="rounded bg-[var(--glass)] p-3">The food will be delivered to you. No crew stays to serve.</p> : null}
             </div>
-          </section>
+          </Part>
         ) : null}
 
-        {/* add-ons */}
         {addons.length ? (
-          <section aria-labelledby="addon-h" className={section}>
-            <h2 id="addon-h" className={h2}>
-              Add-ons
-            </h2>
-            <ul className="mt-3 space-y-2">
+          <Part id="addon" title="Add-ons">
+            <ul className="mt-4 space-y-2">
               {addons.map((a) => {
                 const on = addonIds.includes(a.id);
                 return (
                   <li key={a.id}>
-                    <label className={choice(on)}>
+                    <label className={`flex min-h-14 cursor-pointer gap-3 rounded border p-4 transition-colors ${ring} ${on ? "border-[var(--ink)] bg-[var(--carbon)]/45" : "border-[var(--rule)] hover:border-[var(--ink)]"}`}>
                       <input
                         type="checkbox"
                         checked={on}
@@ -400,10 +361,10 @@ export function CateringBookingForm({
                       />
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-baseline justify-between gap-x-4">
-                          <span className="font-medium [overflow-wrap:anywhere]">{a.name}</span>
+                          <span className="font-semibold [overflow-wrap:anywhere]">{a.name}</span>
                           <span className="tabular-nums">{isUnpriced(a) ? "Priced in the quotation" : formatUnitPrice(a.priceFrom, a.priceUnit)}</span>
                         </span>
-                        {a.description ? <span className="block text-sm text-[var(--ink)]/70 [overflow-wrap:anywhere]">{a.description}</span> : null}
+                        {a.description ? <span className="block text-sm [overflow-wrap:anywhere]">{a.description}</span> : null}
                       </span>
                     </label>
                   </li>
@@ -411,131 +372,59 @@ export function CateringBookingForm({
               })}
             </ul>
             <FieldError id="addons-error" text={errors.addons} />
-          </section>
+          </Part>
         ) : null}
 
-        {/* venue */}
-        <section aria-labelledby="where-h" className={section}>
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-            <h2 id="where-h" className={h2}>
-              Venue
-            </h2>
-            {!showWhere ? (
-              <button type="button" onClick={() => setEditWhere(true)} className="min-h-11 text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[var(--teal)]">
-                Change<span className="sr-only"> the venue</span>
-              </button>
-            ) : null}
-          </div>
-          {!showWhere ? (
-            <p className="mt-1 [overflow-wrap:anywhere]">
-              {formatAddress(where)}
-              <span className="block text-sm text-[var(--ink)]/70">{pin ? "Pinned on the map" : "No map pin yet. Add one so the crew can find the venue."}</span>
-            </p>
-          ) : (
-            <div className="mt-3 space-y-4">
-              <LocationPicker
-                id="venue-pin"
-                area="anywhere"
-                label="Map pin"
-                hint="Helps the crew find the venue and works out the transport fee."
-                value={pin}
-                error={errors.pin}
-                onPick={(p, found) => {
-                  setPin(p);
-                  clearError("pin");
-                  setWhere((w) => ({
-                    addressLine: found.addressLine ?? w.addressLine,
-                    barangay: found.barangay ?? w.barangay,
-                    municipality: found.town ?? w.municipality,
-                    province: found.province ?? w.province,
-                  }));
-                }}
-                onClear={() => setPin(null)}
-              />
-              <AddressFields
-                values={where}
-                errors={errors}
-                onChange={(name, val) => {
-                  setWhere((w) => ({ ...w, [name]: val }));
-                  clearError(name);
-                }}
-              />
-              <div>
-                <label htmlFor="landmark" className="text-sm font-medium">
-                  Landmark <span className="font-normal">(optional)</span>
-                </label>
-                <input id="landmark" maxLength={120} value={extra.landmark} onChange={(e) => { setExtra((x) => ({ ...x, landmark: e.target.value })); clearError("landmark"); }} placeholder="e.g. Covered court beside the chapel" aria-invalid={errors.landmark ? true : undefined} aria-describedby={err("landmark")} className={inputClass} />
-                <FieldError id="landmark-error" text={errors.landmark} />
-              </div>
-            </div>
-          )}
+        <WherePart
+          title="Venue"
+          changeWhat="the venue"
+          pinId="venue-pin"
+          pinHint="Helps the crew find the venue and works out the transport fee."
+          noPin="No map pin yet. Add one so the crew can find the venue."
+          where={where}
+          pin={pin}
+          landmark={extra.landmark}
+          landmarkExample="e.g. Covered court beside the chapel"
+          errors={errors}
+          onWhere={(w) => setWhere((x) => ({ ...x, ...w }))}
+          onPin={setPin}
+          onLandmark={(landmark) => setExtra((x) => ({ ...x, landmark }))}
+          clearError={clearError}
+        >
           <div className="mt-4">
             <label htmlFor="notes" className="text-sm font-medium">
-              Notes for the caterer <span className="font-normal">(optional)</span>
+              Notes for the caterer (optional)
             </label>
             <textarea id="notes" rows={2} maxLength={1000} value={extra.notes} onChange={(e) => { setExtra((x) => ({ ...x, notes: e.target.value })); clearError("notes"); }} placeholder="e.g. No pork for some guests, venue size, parking" aria-invalid={errors.notes ? true : undefined} aria-describedby={err("notes")} className={inputClass} />
             <FieldError id="notes-error" text={errors.notes} />
           </div>
-        </section>
+        </WherePart>
       </div>
 
-      {/* estimate, stays in view on wide screens */}
-      <aside aria-labelledby="sum-h" className="rounded-2xl border border-[var(--rule)] bg-white p-5 lg:sticky lg:top-6">
-        <h2 id="sum-h" className="sr-only">
-          Summary
-        </h2>
-        <p className="text-sm text-[var(--ink)]/70">Estimated total</p>
-        <p className="mt-1 text-4xl font-bold tracking-tight tabular-nums" aria-live="polite">
-          {formatPeso(lines.length ? total : 0)}
-        </p>
-        <p className="mt-1 text-sm text-[var(--ink)]/70">
-          {guests ? `${guests} ${guests === 1 ? "guest" : "guests"}` : "Add the number of guests"}
-          {chosenPkg ? ` · ${chosenPkg.name}` : ""}
-        </p>
-
-        {lines.length ? (
-          <dl className="mt-5 space-y-1.5 border-t border-[var(--rule)] pt-4 text-sm">
-            {lines.map((l, i) => (
-              <div key={i} className="flex justify-between gap-4">
-                <dt className="min-w-0">
-                  <span className="block [overflow-wrap:anywhere]">{l.label}</span>
-                  {l.detail ? <span className="block text-[var(--ink)]/70">{l.detail}</span> : null}
-                </dt>
-                <dd className="shrink-0 tabular-nums">{l.unpriced ? "To be priced" : formatPeso(l.amount)}</dd>
-              </div>
-            ))}
-            <div className="flex justify-between gap-4">
-              <dt>Transport{transport ? `, ${transport.km} km` : ""}</dt>
-              <dd className="text-right tabular-nums">{transport ? formatPeso(transport.fee) : "Set by the business"}</dd>
-            </div>
-          </dl>
-        ) : (
-          <p className="mt-5 border-t border-[var(--rule)] pt-4 text-sm">Choose a package or dishes to see the estimate.</p>
-        )}
-        {unpriced ? <p className="mt-3 rounded-lg bg-[var(--glass)] p-3 text-sm">The total doesn&apos;t include what is still to be priced. The business sends the full price before you pay anything.</p> : null}
-
-        {formError ? (
-          <p role="alert" className="mt-4 text-sm font-medium text-[var(--danger)]">
-            {formError}
-          </p>
-        ) : null}
-        <button type="submit" disabled={busy} className={`${primaryButton} mt-5 w-full`}>
-          {busy ? "Sending..." : "Send request"}
-        </button>
-        <p className="mt-2 text-center text-sm text-[var(--ink)]/70">No payment now. The business sends the final price and down payment first.</p>
-
-        {policyNode ? (
-          <details className="group mt-5 border-t border-[var(--rule)] pt-3">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between text-sm font-medium focus-visible:outline-2 focus-visible:outline-[var(--teal)] [&::-webkit-details-marker]:hidden">
-              Business policies
-              <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 transition-transform group-open:rotate-180" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M5 8l5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </summary>
-            <div className="pb-1 pt-2 text-sm">{policyNode}</div>
-          </details>
-        ) : null}
-      </aside>
+      <OrderPaper
+        date={event.preferredDate}
+        time={event.preferredTime}
+        where={where}
+        total={formatPeso(lines.length ? total : 0)}
+        totalNote={guests ? `For ${guests} ${guests === 1 ? "guest" : "guests"}` : "Add the number of guests."}
+        amounts={
+          lines.length ? (
+            <>
+              {lines.map((l, i) => (
+                <Amount key={i} label={l.label} detail={l.detail} amount={l.unpriced ? "To be priced" : formatPeso(l.amount)} />
+              ))}
+              <Amount label={`Transport${transport ? `, ${transport.km} km` : ""}`} amount={transport ? formatPeso(transport.fee) : "Set by the business"} />
+            </>
+          ) : (
+            <Amount label="Choose a package or dishes" amount="None yet" />
+          )
+        }
+        warning={unpriced ? <p className="mt-3 rounded bg-[var(--carbon)]/45 p-3 text-sm">The total doesn&apos;t include what is still to be priced. The business sends the full price before you pay anything.</p> : null}
+        error={formError}
+        busy={busy}
+        sendNote="No payment now. The business sends the final price and down payment first."
+        policyNode={policyNode}
+      />
     </form>
   );
 }

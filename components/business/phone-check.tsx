@@ -6,6 +6,9 @@ import { PhoneStatusBadge } from "@/components/customer/phone-form";
 import { sendJson } from "@/components/ui";
 import { formatPhMobile, type PhoneStatus } from "@/lib/phone";
 
+// The customer's number on the owner's booking page.
+// A confirmed number needs nothing more. If the customer has not used the code
+// yet, the owner can call or text and mark whether the number works.
 
 const smallBtn =
   "inline-flex min-h-11 items-center justify-center rounded-md border px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--teal)] disabled:opacity-50";
@@ -40,7 +43,7 @@ export function PhoneCheck({ bookingId, phone, status, canMark }: { bookingId: s
         <PhoneStatusBadge status={status} />
       </div>
 
-      {canMark ? (
+      {canMark && status !== "confirmed" ? (
         asking ? (
           <div className="mt-3 rounded-lg border border-[var(--danger)] p-3">
             <p className="text-sm">The customer will have to change their number before booking again. Decline this request too if you can&apos;t do the job.</p>
@@ -57,11 +60,9 @@ export function PhoneCheck({ bookingId, phone, status, canMark }: { bookingId: s
           <div className="mt-2">
             {status === "unconfirmed" ? <p className="text-sm">Call or text the customer first, then mark the number.</p> : null}
             <div className="mt-2 flex flex-wrap gap-2">
-              {status !== "confirmed" ? (
-                <button type="button" disabled={busy} onClick={() => mark("confirmed")} className={`${smallBtn} border-[var(--ink)] bg-white`}>
-                  {busy ? "Saving..." : "Number works"}
-                </button>
-              ) : null}
+              <button type="button" disabled={busy} onClick={() => mark("confirmed")} className={`${smallBtn} border-[var(--ink)] bg-white`}>
+                {busy ? "Saving..." : "Number works"}
+              </button>
               {status !== "wrong" ? (
                 <button type="button" disabled={busy} onClick={() => setAsking(true)} className={`${smallBtn} border-[var(--rule)] bg-white`}>
                   Wrong number

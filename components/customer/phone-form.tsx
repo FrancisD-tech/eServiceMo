@@ -8,8 +8,8 @@ import { PH_MOBILE_HINT, checkPhMobile, formatPhMobile, type PhoneStatus } from 
 // The customer's mobile number in Profile: its status, and a form to change it.
 
 const STATUS: Record<PhoneStatus, { text: string; cls: string }> = {
-  confirmed: { text: "Number confirmed", cls: "bg-[var(--teal)] text-white" },
-  unconfirmed: { text: "Not confirmed yet", cls: "border border-[var(--rule)]" },
+  confirmed: { text: "Number verified", cls: "bg-[var(--teal)] text-white" },
+  unconfirmed: { text: "Not verified yet", cls: "border border-[var(--rule)]" },
   wrong: { text: "A business couldn't reach it", cls: "bg-[var(--danger)] text-white" },
 };
 

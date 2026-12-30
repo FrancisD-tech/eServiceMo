@@ -2,6 +2,7 @@ import Link from "next/link";
 import { AccountNotice } from "@/components/account-notice";
 import { AccountMenu } from "@/components/customer/account-menu";
 import { CustomerTabBar, CustomerTopNav } from "@/components/customer/customer-nav";
+import { ScrollToHash } from "@/components/customer/scroll-to-hash";
 import { NotificationBell } from "@/components/notification-bell";
 import { CUSTOMER_NAV, type NavItem } from "@/lib/nav";
 import { BrandRoot, LogoMark } from "@/components/brand-shell";
@@ -13,13 +14,12 @@ export function initialsOf(name: string | null, email: string | null): string {
   return (email ?? "?").slice(0, 1).toUpperCase();
 }
 
-// Frame for every signed-in page (customers, businesses, admin): dark top bar,
-// page content, and a bottom tab bar on phones. Each role passes its own links.
+// Frame for every signed-in page (customers, businesses, admin): dark top bar
+// that stays on the screen while scrolling, page content, and a bottom tab bar
+// on phones. Each role passes its own links.
 export function CustomerShell({
   name,
   email,
-  barangay,
-  town,
   children,
   band,
   navItems = CUSTOMER_NAV,
@@ -29,8 +29,8 @@ export function CustomerShell({
 }: {
   name: string | null;
   email: string | null;
-  barangay: string | null;
-  // town shown next to the barangay; Ipil if not given
+  // the pages still send these, but the top bar no longer shows the location
+  barangay?: string | null;
   town?: string | null;
   children: React.ReactNode;
   /** Optional dark area that continues the top bar (used by the home page). */
@@ -43,7 +43,9 @@ export function CustomerShell({
 }) {
   return (
     <BrandRoot>
-      <div className="bg-[var(--ink)] text-white print:hidden">
+      {/* links and fields stop below the top bar, not behind it */}
+      <style>{`:is(main, .page-band) :is([id], a, button, input, select, textarea) { scroll-margin-top: 5rem; }`}</style>
+      <div className="sticky top-0 z-30 bg-[var(--ink)] text-white print:hidden">
         <header className="relative mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           <div className="flex min-w-0 items-center gap-3 md:gap-6">
             <Link
@@ -55,17 +57,6 @@ export function CustomerShell({
               </span>
               eServiceMo
             </Link>
-            {barangay ? (
-              <span className={`hidden items-center gap-1.5 rounded-full border border-white/25 px-3 py-1 text-sm text-white/90 sm:inline-flex ${navItems.length > 4 ? "md:hidden" : ""}`}>
-                <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z" />
-                  <circle cx="12" cy="10" r="2.5" />
-                </svg>
-                <span>
-                  {barangay} · {town || "Ipil"}
-                </span>
-              </span>
-            ) : null}
             <CustomerTopNav items={navItems} />
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -79,12 +70,14 @@ export function CustomerShell({
             />
           </div>
         </header>
-        {band}
       </div>
+      {band ? <div className="page-band bg-[var(--ink)] text-white print:hidden">{band}</div> : null}
       <main className="mx-auto max-w-5xl px-4 pb-28 pt-6 sm:px-6 md:pb-16">
         {notice ? <AccountNotice /> : null}
         {children}
       </main>
+      {/* for links like /dashboard#details */}
+      <ScrollToHash />
       <CustomerTabBar items={navItems} />
     </BrandRoot>
   );
