@@ -43,7 +43,7 @@ type Kind =
 function kindOf(path: string, isOwner: boolean): Kind {
   if (path === "/dashboard") return isOwner ? "overview" : "home";
   if (path === "/bookings") return "tickets";
-  if (path.startsWith("/bookings/")) return "booking";
+  if (path.startsWith("/bookings/") || path.startsWith("/business/bookings/")) return "booking";
   if (path === "/profile") return "profile";
   if (/^\/businesses\/[^/]+$/.test(path)) return "business";
     if (path.startsWith("/book/") || path.endsWith("/book")) return "business";
